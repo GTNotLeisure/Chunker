@@ -1,0 +1,14 @@
+// The GTNH 1.7.10 port also publishes its API with the loader-specific release on GitHub.
+repositories {
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'DistantHorizonsReleases'
+                url = uri('https://github.com/GTNewHorizons/DistantHorizons/releases/download/')
+                patternLayout { artifact '[revision]/[artifact]-[revision](-[classifier]).[ext]' }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule('com.github.GTNewHorizons', 'DistantHorizons') }
+    }
+}

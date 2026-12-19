@@ -1,0 +1,17 @@
+{
+  "modListVersion": 2,
+  "modList": [
+    {
+      "modid": "${modId}",
+      "name": "${modName}",
+      "description": "Chunk pregeneration for Forge 1.7.10 with optional Roxy and Distant Horizons support.",
+      "version": "${modVersion}",
+      "mcversion": "${minecraftVersion}",
+      "authorList": ["Chunker contributors"],
+      "credits": "Based on Chunky by pop4959 and contributors",
+      "url": "",
+      "logoFile": "",
+      "screenshots": []
+    }
+  ]
+}

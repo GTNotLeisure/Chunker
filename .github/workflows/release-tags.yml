@@ -1,0 +1,45 @@
+name: Release tagged build
+
+on:
+  push:
+    tags: [ '*' ]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag'
+        required: true
+        type: string
+      previous_tag:
+        description: 'Previous tag (blank selects the nearest published ancestor)'
+        required: false
+        type: string
+      dry_run:
+        description: 'Preview changes without updating the release or Modrinth'
+        default: true
+        type: boolean
+      operation:
+        description: 'Update notes, verify access, publish missing JARs, or sync the Modrinth environment'
+        type: choice
+        options: [notes, verify, publish, environment]
+        default: notes
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  release-tags:
+    if: github.event_name == 'workflow_dispatch' || github.ref_name != 'dev-build'
+    uses: GTNotLeisure/.github/.github/workflows/release-mod.yml@main
+    with:
+      tag: ${{ inputs.tag || github.event.release.tag_name || github.ref_name }}
+      previous_tag: ${{ inputs.previous_tag || '' }}
+      operation: ${{ inputs.operation || 'notes' }}
+      dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+    secrets:
+      MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+      CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+      MAVEN_USER: ${{ secrets.MAVEN_USER }}
+      MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}

@@ -1,0 +1,13 @@
+dependencies {
+    compileOnly("com.github.GTNewHorizons:DistantHorizons:3.4.1.1-GTNH:dev") { transitive = false }
+    compileOnly("com.github.GTNewHorizons:Angelica:2.2.46:dev") { transitive = false }
+    compileOnly("com.github.GTNewHorizons:Realistic-World-Gen-2:2.0.9:dev") { transitive = false }
+    compileOnlyApi("com.github.GTNewHorizons:GTNHLib:0.11.58:dev")
+    runtimeOnlyNonPublishable("com.github.GTNewHorizons:GTNHLib:0.11.58:dev")
+}
+
+configurations.configureEach {
+    exclude group: "com.github.GTNewHorizons", module: "CodeChickenLib"
+    exclude group: "com.github.GTNewHorizons", module: "Hodgepodge"
+    exclude group: "com.github.GTNewHorizons", module: "Baubles"
+}

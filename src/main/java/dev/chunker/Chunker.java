@@ -1,0 +1,124 @@
+package dev.chunker;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.Objects;
+import java.util.Optional;
+
+import net.minecraft.world.storage.SaveFormatOld;
+import net.minecraftforge.common.DimensionManager;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import cpw.mods.fml.common.Mod;
+import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.event.FMLServerAboutToStartEvent;
+import cpw.mods.fml.common.event.FMLServerStartingEvent;
+import cpw.mods.fml.common.event.FMLServerStoppedEvent;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
+import dev.chunker.client.ClientTerrain;
+import dev.chunker.config.ChunkerConfig;
+import dev.chunker.network.PanelNetwork;
+import dev.chunker.network.TerrainNetwork;
+import dev.chunker.network.WorldIdentityNetwork;
+import dev.chunker.server.ChunkerServer;
+import dev.chunker.storage.WorldLock;
+import dev.chunker.task.GenerationService;
+import dev.chunker.terrain.PreviewSources;
+
+@Mod(
+    modid = Chunker.ID,
+    name = "Chunker",
+    version = Tags.VERSION,
+    acceptedMinecraftVersions = "[1.7.10]",
+    guiFactory = "dev.chunker.client.ChunkerGuiFactory",
+    acceptableRemoteVersions = "*",
+    dependencies = "required-after:gtnhlib@[0.11.58,);after:roxy;after:distanthorizons;after:rwg2")
+public class Chunker {
+
+    public static final String ID = "chunker";
+    public static final Logger LOG = LogManager.getLogger("Chunker");
+    public static final PreviewSources PREVIEWS = new PreviewSources();
+    @Mod.Instance(ID)
+    public static Chunker instance;
+    private File config;
+    private TerrainNetwork network;
+    private WorldLock lock;
+    private ChunkerServer server;
+
+    @Mod.EventHandler
+    public void preInit(FMLPreInitializationEvent event) {
+        config = ChunkerConfig.register();
+        network = new TerrainNetwork();
+        WorldIdentityNetwork.initialize();
+        PanelNetwork.initialize();
+    }
+
+    @Mod.EventHandler
+    @SideOnly(Side.CLIENT)
+    public void clientInit(FMLInitializationEvent event) {
+        new ClientTerrain(network, config);
+    }
+
+    @Mod.EventHandler
+    public void beforeLoad(FMLServerAboutToStartEvent event) throws IOException {
+        var host = event.getServer();
+        // Avoid opening a SaveHandler here. Its constructor writes session.lock.
+        if (host.getActiveAnvilConverter() instanceof SaveFormatOld saves && host.getFolderName() != null)
+            lock = new WorldLock(new File(saves.savesDirectory, host.getFolderName()).toPath());
+    }
+
+    @Mod.EventHandler
+    public void starting(FMLServerStartingEvent event) throws IOException {
+        var root = Objects.requireNonNull(DimensionManager.getCurrentSaveRootDirectory())
+            .toPath();
+        // A custom save provider may only reveal the actual directory after world creation.
+        if (lock == null || !lock.guards(root)) {
+            try (var previous = lock) {
+                lock = new WorldLock(root);
+            }
+        }
+        try {
+            server = new ChunkerServer(event.getServer(), config, root, network, PREVIEWS);
+            WorldIdentityNetwork.open(
+                root,
+                event.getServer()
+                    .isSinglePlayer());
+            event.registerServerCommand(server.command());
+            LOG.info(
+                "Ready for {} in {} with automatic terrain mode {}",
+                event.getServer()
+                    .getFolderName(),
+                root,
+                server.settings()
+                    .mode());
+        } catch (IOException | RuntimeException error) {
+            LOG.error("Chunker could not open this save. Generation is disabled.", error);
+        }
+    }
+
+    @Mod.EventHandler
+    public void stopped(FMLServerStoppedEvent event) {
+        WorldIdentityNetwork.close();
+        try (var activeLock = lock; var activeServer = server) {
+            // Close tasks and workers before relinquishing the save lock, even on partial startup.
+        } catch (IOException error) {
+            LOG.warn("Failed to close Chunker resources", error);
+        } finally {
+            server = null;
+            lock = null;
+        }
+    }
+
+    public File configFile() {
+        return config;
+    }
+
+    public Optional<GenerationService> tasks() {
+        return Optional.ofNullable(server)
+            .map(ChunkerServer::tasks);
+    }
+}

@@ -1,0 +1,153 @@
+package dev.chunker.server;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Path;
+
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.world.WorldEvent;
+
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent.Phase;
+import cpw.mods.fml.common.gameevent.TickEvent.ServerTickEvent;
+import dev.chunker.command.ChunkerCommand;
+import dev.chunker.config.Settings;
+import dev.chunker.network.PanelNetwork;
+import dev.chunker.network.TerrainNetwork;
+import dev.chunker.task.GenerationService;
+import dev.chunker.terrain.PreviewSources;
+
+public class ChunkerServer implements AutoCloseable {
+
+    private final MinecraftServer server;
+    private final File config;
+    private final ChunkAccess access = new ChunkAccess();
+    private final TickBudget budget = new TickBudget();
+    private final GenerationService tasks;
+    private final ServerTerrain terrain;
+    private final TerrainUpdates updates;
+    private final ChunkerCommand command;
+    private Settings settings;
+    private boolean manualTurn = true;
+
+    public ChunkerServer(MinecraftServer server, File config, Path root, TerrainNetwork network, PreviewSources sources)
+        throws IOException {
+        this.server = server;
+        this.config = config;
+        settings = Settings.load(config);
+        tasks = new GenerationService(
+            root,
+            config.toPath()
+                .resolveSibling("chunker/data"),
+            dim -> ChunkAccess.regionDirectory(ChunkAccess.loadWorld(dim)));
+        ServerTerrain created = null;
+        try {
+            created = new ServerTerrain(access, network, sources, settings);
+            terrain = created;
+            updates = new TerrainUpdates(access, terrain);
+            command = new ChunkerCommand(this);
+            tasks.addListener(progress -> {
+                switch (progress.state()) {
+                    case PAUSED, COMPLETE, CANCELLED -> access.release(
+                        progress.selection()
+                            .dimension());
+                    default -> {}
+                }
+            });
+            tasks.addListener(command::report);
+            tasks.restore(settings.resumeOnStart());
+        } catch (IOException | RuntimeException error) {
+            if (created != null) created.close();
+            tasks.close();
+            throw error;
+        }
+        MinecraftForge.EVENT_BUS.register(access);
+        MinecraftForge.EVENT_BUS.register(updates);
+        MinecraftForge.EVENT_BUS.register(this);
+        FMLCommonHandler.instance()
+            .bus()
+            .register(this);
+    }
+
+    public GenerationService tasks() {
+        return tasks;
+    }
+
+    public ChunkerCommand command() {
+        return command;
+    }
+
+    public MinecraftServer server() {
+        return server;
+    }
+
+    public Settings settings() {
+        return settings;
+    }
+
+    public double mspt() {
+        return budget.mspt();
+    }
+
+    public ServerTerrain.Statistics statistics() {
+        return terrain.statistics();
+    }
+
+    public void configure(String key, String value) {
+        Settings.set(config, "updateSeconds".equals(key) ? "tasks" : "terrain", key, value);
+        reload();
+    }
+
+    public void reload() {
+        settings = Settings.load(config);
+        terrain.configure(settings);
+    }
+
+    @SubscribeEvent
+    public void unload(WorldEvent.Unload event) {
+        if (event.world instanceof WorldServer world) terrain.unload(world);
+    }
+
+    @SubscribeEvent
+    public void tick(ServerTickEvent event) {
+        if (event.phase == Phase.START) {
+            budget.begin();
+            return;
+        }
+        try {
+            PanelNetwork.tick(this);
+            terrain.tick(server.getConfigurationManager().playerEntityList);
+            tasks.maintain(settings.updateSeconds());
+            budget.open(settings.msptLimit(), settings.workMillis(), settings.chunksPerTick());
+            while (budget.available()) {
+                boolean progressed = manualTurn ? manualStep() || terrain.step() : terrain.step() || manualStep();
+                if (!progressed) break;
+                manualTurn = !manualTurn;
+                budget.used();
+            }
+        } finally {
+            budget.end();
+        }
+    }
+
+    private boolean manualStep() {
+        return tasks.step(ChunkAccess::canGenerate, terrain::manual);
+    }
+
+    @Override
+    public void close() {
+        FMLCommonHandler.instance()
+            .bus()
+            .unregister(this);
+        MinecraftForge.EVENT_BUS.unregister(this);
+        MinecraftForge.EVENT_BUS.unregister(access);
+        MinecraftForge.EVENT_BUS.unregister(updates);
+        PanelNetwork.clear();
+        try (terrain) {
+            tasks.close();
+        }
+    }
+}
