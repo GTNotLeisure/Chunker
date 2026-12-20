@@ -1,9 +1,14 @@
 package dev.chunker.server;
 
+import dev.chunker.config.TickPolicy;
+
 public class TickBudget {
 
     private static final long MILLIS = 1_000_000L;
-    private static final double TARGET = 46.0;
+    private static final int TPS_WINDOW = 20;
+    private final long[] starts = new long[TPS_WINDOW];
+    private int cursor;
+    private double tps = 20;
     private double allowance = 28;
     private long started;
     private double average;
@@ -12,26 +17,41 @@ public class TickBudget {
     private int remaining;
     private int scheduled;
     private boolean active;
+    private TickPolicy policy;
 
     public void begin() {
         started = System.nanoTime();
+        // Start-to-start intervals include server work outside the tick event handlers.
+        long previous = starts[cursor];
+        starts[cursor] = started;
+        cursor = (cursor + 1) % starts.length;
+        if (previous != 0 && started > previous)
+            tps = Math.min(20, TPS_WINDOW * 1_000_000_000.0 / (started - previous));
         active = true;
         scheduled = 0;
         remaining = 0;
     }
 
     public void open(int msptLimit, int workMillis, int maxPerTick) {
-        if (!active) {
-            remaining = 0;
+        open(new TickPolicy(msptLimit, workMillis, maxPerTick));
+    }
+
+    public void open(TickPolicy settings) {
+        if (!active) return;
+        policy = settings;
+        long now = System.nanoTime();
+        remaining = settings.chunksPerTick();
+        if (!settings.tpsProtection()) {
+            deadline = tickDeadline = now + settings.workMillis() * MILLIS;
             return;
         }
-        long now = System.nanoTime();
-        long elapsed = now - started;
-        long headroom = Math.min(msptLimit, 50) * MILLIS - elapsed;
+
+        long headroom = (long) (settings.tickMillis() * MILLIS) - (now - started);
+        if (tps < settings.minTPS() || average >= settings.msptLimit() || headroom <= 0) remaining = 0;
         tickDeadline = now + headroom;
-        remaining = average >= msptLimit || headroom <= 0 ? 0 : maxPerTick;
-        allowance = Math.min(allowance, workMillis);
-        deadline = now + Math.min(headroom, (long) (allowance * MILLIS));
+        allowance = Math.min(allowance, settings.workMillis());
+        double budget = settings.adaptiveBudget() ? allowance : settings.workMillis();
+        deadline = now + Math.min(headroom, (long) (budget * MILLIS));
     }
 
     public boolean available() {
@@ -50,19 +70,27 @@ public class TickBudget {
     public void end() {
         if (!active) return;
         active = false;
-        double duration = (System.nanoTime() - started) / 1_000_000.0;
+        double duration = (System.nanoTime() - started) / (double) MILLIS;
         average += (duration - average) * 0.1;
-        // A single population call can overrun the deadline. Grow slowly and shed excess work promptly.
-        if (scheduled == 0) return;
-        if (average > TARGET || duration > 55) {
-            double reduction = Math.max(average - TARGET, (duration - 50) / 4);
+        if (scheduled == 0 || !policy.tpsProtection() || !policy.adaptiveBudget()) return;
+
+        double tick = policy.tickMillis();
+        double target = Math.max(1, tick - policy.reserveMillis());
+        // Charge a spike once so a stale average cannot repeatedly reduce the allowance.
+        if (duration > policy.msptLimit() || duration > target && average > target) {
+            double reduction = Math.max(average - target, (duration - tick) / 4);
             allowance = Math.max(1, allowance - Math.min(4, reduction));
-        } else if (average < TARGET - 1) {
-            allowance += 0.5;
+        } else if (duration < target && average < target - 1) {
+            double spare = target - Math.max(duration, average);
+            allowance = Math.min(policy.workMillis(), allowance + Math.min(policy.recoveryMillis(), spare / 3));
         }
     }
 
     public double mspt() {
         return average;
+    }
+
+    public double tps() {
+        return tps;
     }
 }

@@ -6,6 +6,7 @@ import static dev.chunker.terrain.TerrainFrame.MAX_DETAILS;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -19,13 +20,26 @@ import rwg2.biomes.realistic.ocean.RealisticBiomeIslandVolcano;
 import rwg2.util.CellNoise;
 import rwg2.util.ContinentalNoise;
 import rwg2.util.NoiseGenerator;
-import rwg2.util.NoiseSelector;
 import rwg2.world.ChunkGeneratorRealistic;
 import rwg2.world.ChunkManagerRealistic;
 
 public class RwgSurface {
 
     private static final int HEIGHT = 256;
+    private static final int GRID_SIDE = 64;
+
+    // Only these private preview subclasses may bypass RWG's world initialization hooks.
+    public interface Detached {
+    }
+
+    private record GridPoint(int x, int z, RealisticBiomeBase biome) {}
+
+    private static class ColumnGenerator extends ChunkGeneratorRealistic implements Detached {
+
+        private ColumnGenerator(ChunkManagerRealistic manager, long seed, boolean continents) {
+            super(manager, seed, continents);
+        }
+    }
 
     private final boolean continents;
     private final Map<Block, Integer> ids;
@@ -42,15 +56,29 @@ public class RwgSurface {
     private final int[] tops = new int[COLUMNS];
     private final long[] walls = new long[MAX_DETAILS];
 
-    private static class ColumnManager extends ChunkManagerRealistic {
+    private static class ColumnManager extends ChunkManagerRealistic implements Detached {
 
+        private final AtomicReferenceArray<GridPoint> grid;
         private final float[] rivers = new float[COLUMNS];
         private final long[] continentKeys = new long[COLUMNS];
         private final float[] continentValues = new float[COLUMNS];
 
-        private ColumnManager(long seed, boolean continents) {
+        private ColumnManager(long seed, boolean continents, AtomicReferenceArray<GridPoint> grid) {
             super(seed, continents);
+            this.grid = grid;
             Arrays.fill(continentKeys, Long.MIN_VALUE);
+        }
+
+        @Override
+        public RealisticBiomeBase getBiomeDataAt(int x, int z) {
+            // Terrain interpolation and vegetation both sample the same eight-block lattice.
+            if (((x | z) & 7) != 0) return super.getBiomeDataAt(x, z);
+            int slot = ((z >> 3) & (GRID_SIDE - 1)) * GRID_SIDE + ((x >> 3) & (GRID_SIDE - 1));
+            var point = grid.get(slot);
+            if (point != null && point.x == x && point.z == z) return point.biome;
+            var biome = super.getBiomeDataAt(x, z);
+            grid.set(slot, new GridPoint(x, z, biome));
+            return biome;
         }
 
         @Override
@@ -74,14 +102,26 @@ public class RwgSurface {
     }
 
     public RwgSurface(long seed, boolean continents, Map<Block, Integer> ids) {
+        this(seed, continents, ids, null, new AtomicReferenceArray<>(GRID_SIDE * GRID_SIDE));
+    }
+
+    private RwgSurface(long seed, boolean continents, Map<Block, Integer> ids, NoiseGenerator sharedNoise,
+        AtomicReferenceArray<GridPoint> grid) {
         this.continents = continents;
         this.ids = ids;
         stone = ids.get(Blocks.stone);
-        manager = new ColumnManager(seed, continents);
-        generator = new ChunkGeneratorRealistic(manager, seed, continents);
-        noise = NoiseSelector.createNoiseGenerator(seed);
+        manager = new ColumnManager(seed, continents, grid);
+        generator = new ColumnGenerator(manager, seed, continents);
+        noise = sharedNoise == null ? RwgNoise.detachedNoise(seed) : sharedNoise;
         cell = new CellNoise(seed, (short) 0);
         cell.setUseDistance(true);
+    }
+
+    public RwgSurface fork() {
+        // A fixed noise table is read-only. Each worker still owns its manager, generator and column buffers.
+        return RwgNoise.withMode(
+            RwgNoise.simplex(noise),
+            () -> new RwgSurface(cell.getSeed(), continents, ids, noise, manager.grid));
     }
 
     public TerrainFrame sample(int dimension, ChunkPos pos, RwgVegetation vegetation) {

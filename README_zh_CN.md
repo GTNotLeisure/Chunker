@@ -87,6 +87,7 @@ Chunker 依赖 Minecraft Forge `10.13.4.1614`、GTNHLib `0.11.58` 及以上版�
 | `progress [维度]`、`pause [维度]`、`continue [维度]`、`cancel [维度]` | 查询、暂停、恢复或取消任务；省略维度参数时作用于**全部活动任务**。 |
 | `confirm` | 在 30 秒内确认取消任务或启动大规模选区。取消任务后会保留已生成的区块。 |
 | `limit <区块/秒>` | 设置所选维度的任务速率上限。`0` 表示解除单任务限速，但仍受服务端每刻工作预算约束。 |
+| `tps [配置项 [值]]`、`performance [配置项 [值]]` | 查看实测 TPS 与全部性能设置，查询单个配置项，或立即修改并保存新值（支持按 Tab 自动补全，例如 `/chunker tps minTPS 16`）。 |
 | `quiet <秒>`、`silent [true/false]` | 设置定期进度汇报间隔，或切换是否输出定期进度报告。 |
 | `debug`、`reload`、`help` | 查看远景与刻耗时统计信息、重新加载 `config/chunker.cfg` 或显示帮助摘要。 |
 
@@ -114,7 +115,7 @@ java -jar chunker-1.0.0-trim.jar "World" --dimension 0 --center 0 0 --radius 204
 - 若**未显示远景地形**，请在客户端执行 `/chunkerlod status` 查看接收状态，并请主机或管理员执行 `/chunker auto` 核对模式和半径上限。
   - 使用 **Roxy** 时，执行 `/roxy status` 查看渲染状态。若渲染已关闭，请执行 `/roxy on`。原版视距应低于 Roxy 的远景视距。
   - 使用 **Distant Horizons** 时，请确认已启用远景渲染，当前维度未被忽略，且远景视距高于原版视距。
-- 若**预生成任务停滞**，请执行 `/chunker progress` 查看任务状态，执行 `/chunker debug` 查看平均每刻耗时（MSPT）。将实测值与主机 `config/chunker.cfg` 中 `performance` 分组的 `msptLimit` 比较，并检查该分组下的每刻时间预算 `workMillis` 和区块上限 `chunksPerTick`。
+- 若**预生成任务停滞**，请执行 `/chunker progress` 与 `/chunker tps` 进行排查。启用 `tpsProtection` 时，实测 TPS 低于 `minTPS` 或平均每刻耗时达到 `msptLimit` 均会暂停调度新步骤。若需将 `targetTPS` 调至低于当前 `minTPS`，请先降低 `minTPS`。关闭 `tpsProtection` 可能导致服务器卡顿，但 `workMillis` 与 `chunksPerTick` 上限仍会生效。
 - **问题反馈：** 提交问题时，请附带运行环境版本（Java、Forge、GTNHLib、Chunker 及客户端渲染器）、目标维度、执行命令与相关日志片段。
 
 ## 致谢

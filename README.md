@@ -87,6 +87,7 @@ Prefix all commands below with `/chunker` (or the alias `/chunky`). Omit the lea
 | `progress [id]`, `pause [id]`, `continue [id]`, `cancel [id]` | Inspect, pause, resume, or cancel tasks. Omitting the dimension applies to **all active tasks**. |
 | `confirm` | Confirm a pending cancellation or large-selection start within 30 seconds. Cancelling preserves already generated chunks. |
 | `limit <chunks/s>` | Cap the throughput of the selected dimension's task. `0` removes the per-task rate limit; server tick budgets remain enforced. |
+| `tps [key [value]]`, `performance [key [value]]` | Display measured TPS and performance settings, inspect a specific key, or apply and save a new value immediately (press Tab to autocomplete keys; e.g., `/chunker tps minTPS 16`). |
 | `quiet <seconds>`, `silent [true/false]` | Configure the periodic progress reporting interval or toggle periodic reports. |
 | `debug`, `reload`, `help` | Display terrain and tick diagnostics, reload `config/chunker.cfg`, or show command summaries. |
 
@@ -114,7 +115,7 @@ Pass `--inside` to invert the selection and target chunks inside the specified r
 - If **distant terrain is missing**, run `/chunkerlod status` on the client and ask the host to check the mode and radius with `/chunker auto`.
   - With **Roxy**, run `/roxy status` and use `/roxy on` if rendering is disabled. Keep the vanilla render distance below Roxy's distance.
   - With **Distant Horizons**, check that rendering is enabled, the current dimension is outside the ignore list and the LOD render distance exceeds the vanilla render distance.
-- If **pregeneration stalls**, check task state with `/chunker progress` and average tick time with `/chunker debug`. Compare the measured MSPT with `msptLimit` in the `performance` section of the host's `config/chunker.cfg`. Check the per-tick budgets there under `workMillis` and `chunksPerTick`.
+- If **pregeneration stalls**, run `/chunker progress` and `/chunker tps`. With `tpsProtection` enabled, new steps pause when measured TPS drops below `minTPS` or average MSPT reaches `msptLimit`. Lower `minTPS` before reducing `targetTPS` below it. Disabling `tpsProtection` may cause server lag, though `workMillis` and `chunksPerTick` limits still apply.
 - **Bug reports:** Include software versions (Java, Forge, GTNHLib, Chunker, and renderer), target dimension, executed commands, and relevant log excerpts.
 
 ## Acknowledgements

@@ -61,15 +61,55 @@ public class ChunkerConfig {
 
     private static class Performance {
 
+        @Config.LangKey("chunker.config.tpsProtection")
+        @Config.Comment("Enforce TPS and MSPT limits. Disabling protection keeps the work and step caps.")
+        @Config.DefaultBoolean(true)
+        @Config.Reloadable(Chunker.ID)
+        private boolean tpsProtection;
+
+        @Config.LangKey("chunker.config.targetTPS")
+        @Config.Comment("Target server tick rate for scheduling new work.")
+        @Config.DefaultInt(20)
+        @Config.RangeInt(min = 1, max = 20)
+        @Config.Reloadable(Chunker.ID)
+        private int targetTPS;
+
+        @Config.LangKey("chunker.config.minTPS")
+        @Config.Comment("Suspend new work below this measured tick rate. Must not exceed targetTPS.")
+        @Config.DefaultInt(18)
+        @Config.RangeInt(min = 1, max = 20)
+        @Config.Reloadable(Chunker.ID)
+        private int minTPS;
+
+        @Config.LangKey("chunker.config.adaptiveBudget")
+        @Config.Comment("Adjust the work allowance to tick load while TPS protection is enabled.")
+        @Config.DefaultBoolean(true)
+        @Config.Reloadable(Chunker.ID)
+        private boolean adaptiveBudget;
+
+        @Config.LangKey("chunker.config.reserveMillis")
+        @Config.Comment("Milliseconds of headroom for adaptive scheduling.")
+        @Config.DefaultInt(4)
+        @Config.RangeInt(min = 0, max = 49)
+        @Config.Reloadable(Chunker.ID)
+        private int reserveMillis;
+
+        @Config.LangKey("chunker.config.recoveryMillis")
+        @Config.Comment("Maximum adaptive allowance increase per tick in milliseconds.")
+        @Config.DefaultInt(2)
+        @Config.RangeInt(min = 1, max = 100)
+        @Config.Reloadable(Chunker.ID)
+        private int recoveryMillis;
+
         @Config.LangKey("chunker.config.msptLimit")
-        @Config.Comment("Suspend new work above this mean tick time in milliseconds.")
+        @Config.Comment("Suspend new work when mean tick time reaches this limit with TPS protection enabled.")
         @Config.DefaultInt(55)
         @Config.RangeInt(min = 10, max = 1000)
         @Config.Reloadable(Chunker.ID)
         private int msptLimit;
 
         @Config.LangKey("chunker.config.workMillis")
-        @Config.Comment("Maximum adaptive terrain work budget per tick in milliseconds. Reduce this to prioritize normal ticks.")
+        @Config.Comment("Maximum terrain work budget per tick in milliseconds, even when TPS protection is disabled.")
         @Config.DefaultInt(36)
         @Config.RangeInt(min = 1, max = 100)
         @Config.Reloadable(Chunker.ID)
@@ -142,7 +182,12 @@ public class ChunkerConfig {
         }
         String normalized = mode.name()
             .toLowerCase(Locale.ROOT);
-        if (!normalized.equals(terrain.mode)) {
+        boolean invalidMinimum = performance.minTPS > performance.targetTPS;
+        if (invalidMinimum) {
+            Chunker.LOG.warn("Clamping minTPS {} to targetTPS {}", performance.minTPS, performance.targetTPS);
+            performance.minTPS = performance.targetTPS;
+        }
+        if (invalidMinimum || !normalized.equals(terrain.mode)) {
             terrain.mode = normalized;
             ConfigurationManager.save(ChunkerConfig.class);
         } else if (config.hasChanged()) {
@@ -151,9 +196,16 @@ public class ChunkerConfig {
         return new Settings(
             mode,
             terrain.radius,
-            performance.msptLimit,
-            performance.workMillis,
-            performance.chunksPerTick,
+            new TickPolicy(
+                performance.tpsProtection,
+                performance.targetTPS,
+                performance.minTPS,
+                performance.adaptiveBudget,
+                performance.msptLimit,
+                performance.workMillis,
+                performance.chunksPerTick,
+                performance.reserveMillis,
+                performance.recoveryMillis),
             network.sendPerTick,
             network.bytesPerTick,
             network.queueSize,

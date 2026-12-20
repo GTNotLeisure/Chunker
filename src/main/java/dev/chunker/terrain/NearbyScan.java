@@ -94,8 +94,14 @@ public class NearbyScan {
         return tile == PREVIEW_TILE ? tile - 1 : tile / 2;
     }
 
-    /** Advance over a whole tile when every in-range position is already covered. */
-    private ChunkPos candidate() {
+    /** Inspect the next target without consuming priority entries, refreshes or traversal progress. */
+    public ChunkPos peekTarget() {
+        for (var pos : priority) if (pos.valid() && contains(pos) && !seen(pos)) return pos;
+        // Keep speculation bounded to the current tile. Only next() can skip covered tiles.
+        return cursor < total ? candidate(false) : null;
+    }
+
+    private ChunkPos candidate(boolean advance) {
         int area = tile * tile;
         var cell = Traversal.spiral(0, 0, cursor / area, false);
         int offset = (int) (cursor % area);
@@ -123,13 +129,13 @@ public class NearbyScan {
                 int index = slot(first, row);
                 int next = bits == null ? first : first + bits.nextClearBit(index) - index;
                 if (next <= end) {
-                    cursor = start + (row - top) * tile + next - left + 1;
+                    if (advance) cursor = start + (row - top) * tile + next - left + 1;
                     return new ChunkPos(next, row);
                 }
                 first = end + 1;
             }
         }
-        cursor = start + area;
+        if (advance) cursor = start + area;
         return null;
     }
 
@@ -178,7 +184,7 @@ public class NearbyScan {
         for (int i = 0; i < SCAN_BUDGET && (!priority.isEmpty() || cursor < total); i++) {
             ChunkPos pos;
             if (priority.isEmpty()) {
-                pos = candidate();
+                pos = candidate(true);
                 if (pos == null) continue;
             } else {
                 pos = priority.removeFirst();

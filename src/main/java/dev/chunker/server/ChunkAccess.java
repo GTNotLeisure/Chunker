@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -12,10 +13,12 @@ import java.util.function.IntPredicate;
 
 import net.minecraft.block.BlockFalling;
 import net.minecraft.world.ChunkCoordIntPair;
+import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraft.world.chunk.storage.AnvilChunkLoader;
+import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.event.world.ChunkEvent;
 
@@ -37,17 +40,65 @@ public class ChunkAccess {
     private final Map<Integer, Frontier> automaticEdges = new HashMap<>();
     private final Map<Integer, ChunkPos> interrupted = new HashMap<>();
     private final AnvilReadAhead reads = new AnvilReadAhead();
+    private Batch batch;
 
     public static boolean generating() {
         return LOADING.get() != null;
     }
 
+    public static boolean generatingIn(World world) {
+        return world != null && world == LOADING.get();
+    }
+
     public boolean generating(WorldServer world) {
-        return isOwnerThread() && world == LOADING.get();
+        return isOwnerThread() && generatingIn(world);
     }
 
     public AnvilReadAhead reads() {
         return reads;
+    }
+
+    /** Share loaded corners only during this tick's ordered generation steps. */
+    public Batch beginBatch() {
+        checkThread();
+        if (batch != null) throw new IllegalStateException("Generation batch already open");
+        batch = new Batch();
+        return batch;
+    }
+
+    public class Batch implements AutoCloseable {
+
+        private final Chunk[] recent = new Chunk[64];
+
+        private Batch() {}
+
+        private int slot(int x, int z) {
+            return ((z & 3) << 4) | (x & 15);
+        }
+
+        private void remember(Chunk chunk) {
+            recent[slot(chunk.xPosition, chunk.zPosition)] = chunk;
+        }
+
+        private void forget(Chunk chunk) {
+            int slot = slot(chunk.xPosition, chunk.zPosition);
+            if (recent[slot] == chunk) recent[slot] = null;
+        }
+
+        @Override
+        public void close() {
+            if (batch != this) return;
+            checkThread();
+            batch = null;
+            Arrays.fill(recent, null);
+        }
+    }
+
+    private Chunk recent(WorldServer world, int x, int z) {
+        if (batch == null || world.theChunkProviderServer.getClass() != ChunkProviderServer.class) return null;
+        var chunk = batch.recent[batch.slot(x, z)];
+        return chunk != null && chunk.worldObj == world && chunk.isChunkLoaded && chunk.isAtLocation(x, z) ? chunk
+            : null;
     }
 
     private static class Frontier {
@@ -133,6 +184,8 @@ public class ChunkAccess {
     /** Read storage without registering a chunk, creating an empty region, loading entities or firing population. */
     public Chunk read(WorldServer world, ChunkPos pos) throws IOException {
         checkThread();
+        var cached = recent(world, pos.x(), pos.z());
+        if (cached != null) return cached;
         var provider = world.theChunkProviderServer;
         if (provider.chunkExists(pos.x(), pos.z())) return provider.provideChunk(pos.x(), pos.z());
         if (!(provider.currentChunkLoader instanceof AnvilChunkLoader loader)) return null;
@@ -147,6 +200,11 @@ public class ChunkAccess {
     public Chunk manual(int dimension, ChunkPos pos) {
         checkThread();
         return generate(loadWorld(dimension), pos, true);
+    }
+
+    public Chunk manual(WorldServer world, ChunkPos pos) {
+        checkThread();
+        return generate(world, pos, true);
     }
 
     private void checkThread() {
@@ -164,7 +222,8 @@ public class ChunkAccess {
             if (provider.currentChunkLoader instanceof AnvilChunkLoader loader) {
                 for (int i = 1; i < 4; i++) {
                     int x = pos.x() + (i & 1), z = pos.z() + (i >>> 1);
-                    if (!provider.chunkExists(x, z)) reads.read(world, new ChunkPos(x, z), loader, false);
+                    if (recent(world, x, z) == null && !provider.chunkExists(x, z))
+                        reads.read(world, new ChunkPos(x, z), loader, false);
                 }
             }
         } catch (IOException error) {
@@ -206,9 +265,11 @@ public class ChunkAccess {
 
     private Chunk load(WorldServer world, int x, int z) {
         var provider = world.theChunkProviderServer;
-        Chunk chunk = provider.chunkExists(x, z) ? provider.provideChunk(x, z) : provider.loadChunk(x, z);
+        Chunk chunk = recent(world, x, z);
+        if (chunk == null) chunk = provider.chunkExists(x, z) ? provider.provideChunk(x, z) : provider.loadChunk(x, z);
         if (chunk == null || chunk instanceof EmptyChunk || !chunk.isAtLocation(x, z))
             throw new IllegalStateException("Chunk provider rejected " + x + ", " + z);
+        if (batch != null) batch.remember(chunk);
         return chunk;
     }
 
@@ -221,7 +282,11 @@ public class ChunkAccess {
     @SubscribeEvent
     public void onLoad(ChunkEvent.Load event) {
         // Include synchronous loads caused by modded population. Never claim pre-existing or client chunks.
-        if (event.world instanceof WorldServer world && generating(world)) borrowed.add(event.getChunk());
+        if (!isOwnerThread() || !(event.world instanceof WorldServer world)) return;
+        var chunk = event.getChunk();
+        // A mod can replace a chunk while a decorator is running.
+        if (batch != null) batch.recent[batch.slot(chunk.xPosition, chunk.zPosition)] = null;
+        if (generating(world)) borrowed.add(chunk);
     }
 
     @SubscribeEvent
@@ -229,6 +294,7 @@ public class ChunkAccess {
         if (!isOwnerThread() || !(event.world instanceof WorldServer world)) return;
         int dimension = world.provider.dimensionId;
         var chunk = event.getChunk();
+        if (batch != null) batch.forget(chunk);
         anchors.remove(dimension, chunk);
         var manual = manualEdges.get(dimension);
         if (manual != null) manual.neighbors.remove(chunk);
@@ -253,6 +319,7 @@ public class ChunkAccess {
                         .keep(chunk);
                     continue;
                 }
+                // Forge queues unloads. A later explicit load in this batch must still be able to cancel one.
                 release(chunk);
             }
         } finally {
@@ -278,6 +345,7 @@ public class ChunkAccess {
 
     /** The world is already being torn down. Its provider owns the final save and unload. */
     public void unload(int dimension) {
+        if (batch != null) Arrays.fill(batch.recent, null);
         reads.unload(dimension);
         anchors.remove(dimension);
         manualEdges.remove(dimension);
@@ -293,6 +361,7 @@ public class ChunkAccess {
     }
 
     public void releaseAll() {
+        if (batch != null) batch.close();
         reads.close();
         releaseAutomatic();
         manualEdges.values()

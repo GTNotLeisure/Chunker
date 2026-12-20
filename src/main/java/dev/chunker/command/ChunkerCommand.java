@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.CommandException;
@@ -26,6 +27,7 @@ import dev.chunker.area.Selection;
 import dev.chunker.area.Shape;
 import dev.chunker.area.Traversal;
 import dev.chunker.config.Settings.Mode;
+import dev.chunker.config.TickPolicy;
 import dev.chunker.network.TerrainNetwork;
 import dev.chunker.server.ChunkAccess;
 import dev.chunker.server.ChunkerServer;
@@ -46,9 +48,48 @@ public class ChunkerCommand extends CommandBase {
         "silent",
         "quiet",
         "debug",
+        "tps",
+        "performance",
         "auto",
         "trim");
     private static final List<String> TARGETED = List.of("world", "start", "pause", "continue", "cancel", "progress");
+    private static final List<PerformanceOption> PERFORMANCE = List.of(
+        new PerformanceOption("tpsProtection", TickPolicy::tpsProtection),
+        new PerformanceOption("targetTPS", TickPolicy::targetTPS, 1, 20),
+        new PerformanceOption("minTPS", TickPolicy::minTPS, 1, 20),
+        new PerformanceOption("adaptiveBudget", TickPolicy::adaptiveBudget),
+        new PerformanceOption("msptLimit", TickPolicy::msptLimit, 10, 1000),
+        new PerformanceOption("workMillis", TickPolicy::workMillis, 1, 100),
+        new PerformanceOption("chunksPerTick", TickPolicy::chunksPerTick, 1, 128),
+        new PerformanceOption("reserveMillis", TickPolicy::reserveMillis, 0, 49),
+        new PerformanceOption("recoveryMillis", TickPolicy::recoveryMillis, 1, 100));
+
+    private record PerformanceOption(String key, Function<TickPolicy, ?> read, int min, int max) {
+
+        private PerformanceOption(String key, Function<TickPolicy, Boolean> read) {
+            this(key, read, 0, 0);
+        }
+
+        private boolean toggle() {
+            return min == max;
+        }
+
+        private String parse(ICommandSender sender, String argument, TickPolicy policy) {
+            if (toggle()) {
+                return switch (argument.toLowerCase(Locale.ROOT)) {
+                    case "on", "true" -> "true";
+                    case "off", "false" -> "false";
+                    default -> throw new CommandException("chunker.performance.boolean", key);
+                };
+            }
+            int value = parseIntBounded(sender, argument, min, max);
+            if ("minTPS".equals(key) && value > policy.targetTPS()
+                || "targetTPS".equals(key) && value < policy.minTPS())
+                throw new CommandException("chunker.performance.order");
+            return Integer.toString(value);
+        }
+    }
+
     private final ChunkerServer runtime;
     private final Map<String, Selection> selections = new HashMap<>();
     private final Map<String, Confirmation> pending = new HashMap<>();
@@ -160,6 +201,7 @@ public class ChunkerCommand extends CommandBase {
                 }
             }
             case "auto" -> automatic(sender, args);
+            case "tps", "performance" -> performance(sender, args);
             case "silent" -> {
                 Selections.require(args, 1, 2);
                 silent = args.length == 1 ? !silent : parseBoolean(sender, args[1]);
@@ -180,11 +222,44 @@ public class ChunkerCommand extends CommandBase {
             case "debug", "status" -> status(sender);
             case "trim" -> message(sender, "trim");
             case "help" -> {
-                for (String section : List.of("area", "tasks", "control", "terrain", "files"))
+                for (String section : List.of("area", "tasks", "control", "terrain", "performance", "files"))
                     message(sender, "help." + section);
             }
             default -> throw Selections.usage();
         }
+    }
+
+    private void performance(ICommandSender sender, String[] args) {
+        var policy = runtime.settings()
+            .performance();
+        if (args.length == 1) {
+            message(sender, "performance.status", decimal(runtime.tps()), decimal(runtime.mspt()));
+            for (var option : PERFORMANCE) message(
+                sender,
+                "performance.value",
+                option.key(),
+                option.read()
+                    .apply(policy));
+            return;
+        }
+        if (args.length > 3) throw new WrongUsageException("chunker.performance.usage");
+        var option = PERFORMANCE.stream()
+            .filter(
+                candidate -> candidate.key()
+                    .equalsIgnoreCase(args[1]))
+            .findFirst()
+            .orElseThrow(() -> new WrongUsageException("chunker.performance.usage"));
+        if (args.length == 3) {
+            runtime.configure(option.key(), option.parse(sender, args[2], policy));
+            policy = runtime.settings()
+                .performance();
+        }
+        message(
+            sender,
+            "performance.value",
+            option.key(),
+            option.read()
+                .apply(policy));
     }
 
     private void automatic(ICommandSender sender, String[] args) {
@@ -436,6 +511,20 @@ public class ChunkerCommand extends CommandBase {
         if (args.length == 1) {
             options.addAll(Selections.EDITS);
             options.addAll(ACTIONS);
+        } else if (key.equals("tps") || key.equals("performance")) {
+            for (var option : PERFORMANCE) {
+                if (args.length == 2) options.add(option.key());
+                else if (args.length == 3 && option.key()
+                    .equalsIgnoreCase(args[1])) {
+                        if (option.toggle()) options.addAll(List.of("true", "false", "on", "off"));
+                        else options.add(
+                            option.read()
+                                .apply(
+                                    runtime.settings()
+                                        .performance())
+                                .toString());
+                    }
+            }
         } else if (args.length == 2 && TARGETED.contains(key)) {
             for (int id : DimensionManager.getIDs()) options.add(Integer.toString(id));
             if (!"world".equals(key)) options.add("*");

@@ -15,6 +15,7 @@ import net.minecraft.world.biome.BiomeGenBase;
 
 import cpw.mods.fml.common.registry.GameRegistry;
 import dev.chunker.area.ChunkPos;
+import dev.chunker.integration.rwg.RwgNoise;
 import dev.chunker.terrain.TerrainFrame;
 import rwg2.biomes.realistic.RealisticBiomeBase;
 import rwg2.biomes.realistic.ocean.RealisticBiomeOcean;
@@ -22,17 +23,13 @@ import rwg2.biomes.realistic.support.RealisticBiomeFungiCanyonIsland;
 import rwg2.support.RealisticBiomeSupport;
 import rwg2.support.edit.EditRiverOasis;
 import rwg2.util.NoiseGenerator;
-import rwg2.util.OpenSimplexNoise;
-import rwg2.util.PerlinNoise;
 import rwg2.util.PoissonPointNoise;
 import rwg2.world.ChunkManagerRealistic;
-import rwg2.world.RwgWorldSavedData;
 
 public class RwgVegetation {
 
     private static final long RAIN_FOREST_SALT = 0x3C6EF372FE94F82BL;
     private static final int SACRED_OAK_CHANCE = 450;
-    private static final int GRID_SIDE = 64;
     private static final int ORIGIN_SIDE = 32;
     private static final float[] STRENGTH = strengths();
     private final long seed, scaleX, scaleZ;
@@ -47,10 +44,7 @@ public class RwgVegetation {
     private final long[] trunks = new long[Form.values().length];
     private final long[] foliage = new long[trunks.length];
     private final Decoration[] decorations = new Decoration[256];
-    private final AtomicReferenceArray<GridPoint> grid = new AtomicReferenceArray<>(GRID_SIDE * GRID_SIDE);
     private final AtomicReferenceArray<Origin> origins = new AtomicReferenceArray<>(ORIGIN_SIDE * ORIGIN_SIDE);
-
-    private record GridPoint(int x, int z, int biomeId) {}
 
     private static class Plant {
 
@@ -171,10 +165,7 @@ public class RwgVegetation {
         var random = new Random(seed);
         scaleX = random.nextLong() / 2 * 2 + 1;
         scaleZ = random.nextLong() / 2 * 2 + 1;
-        noise = switch (RwgWorldSavedData.getNoiseImplementation()) {
-            case OPENSIMPLEX, DYNAMICOPENSIMPLEX -> new OpenSimplexNoise(seed);
-            default -> new PerlinNoise(seed);
-        };
+        noise = RwgNoise.detachedNoise(seed);
         giants = new PoissonPointNoise(seed ^ RAIN_FOREST_SALT, 12, 2);
         for (var form : Form.values()) {
             int species = form.species;
@@ -222,31 +213,16 @@ public class RwgVegetation {
         return result;
     }
 
-    private static int slot(int x, int z, int side) {
-        return (z & (side - 1)) * side + (x & (side - 1));
-    }
-
-    // Adjacent origins share 72 of 81 samples. Cache immutable values, never a worker's mutable manager.
-    private int biomeAt(ChunkManagerRealistic manager, int cx, int cz) {
-        int index = slot(cx, cz, GRID_SIDE);
-        var cached = grid.get(index);
-        if (cached != null && cached.x == cx && cached.z == cz) return cached.biomeId;
-        var biome = manager.getBiomeDataAt((cx << 4) + 24, (cz << 4) + 24);
-        int id = biome == null ? -1 : biome.biomeID;
-        grid.set(index, new GridPoint(cx, cz, id));
-        return id;
-    }
-
     private Origin origin(ChunkManagerRealistic manager, int cx, int cz) {
-        int index = slot(cx, cz, ORIGIN_SIDE);
+        int index = (cz & (ORIGIN_SIDE - 1)) * ORIGIN_SIDE + (cx & (ORIGIN_SIDE - 1));
         var cached = origins.get(index);
         if (cached != null && cached.x == cx && cached.z == cz) return cached;
 
         var counts = new byte[decorations.length];
         for (int bx = cx - 4; bx <= cx + 4; bx++) {
             for (int bz = cz - 4; bz <= cz + 4; bz++) {
-                int id = biomeAt(manager, bx, bz);
-                if (id >= 0) counts[id]++;
+                var biome = manager.getBiomeDataAt((bx << 4) + 24, (bz << 4) + 24);
+                if (biome != null) counts[biome.biomeID]++;
             }
         }
         int x = cx << 4, z = cz << 4;

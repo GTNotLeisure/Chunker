@@ -99,8 +99,17 @@ public class ChunkerServer implements AutoCloseable {
         return terrain.statistics();
     }
 
+    public double tps() {
+        return budget.tps();
+    }
+
     public void configure(String key, String value) {
-        Settings.set(config, "updateSeconds".equals(key) ? "tasks" : "terrain", key, value);
+        String category = switch (key) {
+            case "updateSeconds" -> "tasks";
+            case "mode", "radius" -> "terrain";
+            default -> "performance";
+        };
+        Settings.set(config, category, key, value);
         reload();
     }
 
@@ -129,14 +138,16 @@ public class ChunkerServer implements AutoCloseable {
                 .tick();
             terrain.tick(server.getConfigurationManager().playerEntityList);
             tasks.maintain(settings.updateSeconds());
-            budget.open(settings.msptLimit(), settings.workMillis(), settings.chunksPerTick());
+            budget.open(settings.performance());
             if (!budget.available()) return;
             revisit.clear();
-            while (budget.available()) {
-                boolean progressed = manualTurn ? manualStep() || terrain.step() : terrain.step() || manualStep();
-                if (!progressed) break;
-                manualTurn = !manualTurn;
-                budget.used();
+            try (var batch = access.beginBatch()) {
+                while (budget.available()) {
+                    boolean progressed = manualTurn ? manualStep() || terrain.step() : terrain.step() || manualStep();
+                    if (!progressed) break;
+                    manualTurn = !manualTurn;
+                    budget.used();
+                }
             }
             // Stage reads for the next tick after this tick's ordered commits have finished.
             if (budget.canPrefetch()) {

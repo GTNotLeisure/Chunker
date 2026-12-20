@@ -10,7 +10,11 @@ public enum Mixins implements IMixins {
 
     FLAT_TERRAIN(new MixinBuilder().addCommonMixins("FlatTerrainMixin")
         .setPhase(Phase.EARLY)),
-    RWG_TERRAIN(new MixinBuilder().addCommonMixins("RwgTerrainMixin", "RwgLandformMixin")
+    INITIAL_TERRAIN(new MixinBuilder().addCommonMixins("InitialSectionMixin", "InitialChunkMixin")
+        .setPhase(Phase.EARLY)),
+    ORE_VEINS(new MixinBuilder().addCommonMixins("OreVeinMixin")
+        .setPhase(Phase.EARLY)),
+    RWG_TERRAIN(new MixinBuilder().addCommonMixins("RwgTerrainMixin", "RwgLandformMixin", "RwgBiomeMixin")
         .addRequiredMod(Mods.RWG2)
         .setApplyIf(Mixins::supportsRwgTerrain)
         .setPhase(Phase.LATE)),

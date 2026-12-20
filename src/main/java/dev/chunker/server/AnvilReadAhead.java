@@ -12,6 +12,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Supplier;
 
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
@@ -21,6 +22,8 @@ import net.minecraft.world.chunk.storage.RegionFileCache;
 import dev.chunker.Chunker;
 import dev.chunker.area.ChunkPos;
 import dev.chunker.storage.Regions;
+import dev.chunker.terrain.Snapshots;
+import dev.chunker.terrain.TerrainFrame;
 
 public class AnvilReadAhead implements AutoCloseable {
 
@@ -30,7 +33,14 @@ public class AnvilReadAhead implements AutoCloseable {
 
     private record Key(WorldServer world, ChunkPos pos) {}
 
-    private record Pending(AnvilChunkLoader loader, int tick, FutureTask<Chunk> read) {}
+    private record Prepared(Chunk chunk, Supplier<TerrainFrame> staged) {
+
+        private TerrainFrame capture() {
+            return staged == null ? Snapshots.capture(chunk) : staged.get();
+        }
+    }
+
+    private record Pending(AnvilChunkLoader loader, int tick, FutureTask<Prepared> read) {}
 
     private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
     private final ConcurrentHashMap<Key, Pending> pending = new ConcurrentHashMap<>();
@@ -53,6 +63,14 @@ public class AnvilReadAhead implements AutoCloseable {
     }
 
     public void request(WorldServer world, ChunkPos pos) {
+        request(world, pos, false);
+    }
+
+    public void requestFrame(WorldServer world, ChunkPos pos) {
+        request(world, pos, true);
+    }
+
+    private void request(WorldServer world, ChunkPos pos, boolean frame) {
         if (pending.size() >= CAPACITY || workers.isShutdown()) return;
         var provider = world.theChunkProviderServer;
         if (!(provider.currentChunkLoader instanceof AnvilChunkLoader loader)
@@ -60,13 +78,16 @@ public class AnvilReadAhead implements AutoCloseable {
             || provider.chunkExists(pos.x(), pos.z())) return;
         var key = new Key(world, pos);
         if (pending.containsKey(key)) return;
-        var read = new FutureTask<>(() -> {
+        boolean sky = !world.provider.hasNoSky;
+        var read = new FutureTask<Prepared>(() -> {
             var lock = lifecycle.readLock();
             lock.lock();
             try {
                 if (!pending.containsKey(key)) return null;
                 var chunk = load(world, pos, loader);
-                return chunk != null && chunk.isTerrainPopulated ? chunk : null;
+                // An intervening save or synchronous read can retire the request while the loader is busy.
+                if (chunk == null || !chunk.isTerrainPopulated || !pending.containsKey(key)) return null;
+                return new Prepared(chunk, frame ? Snapshots.stage(chunk, sky) : null);
             } finally {
                 lock.unlock();
             }
@@ -82,7 +103,16 @@ public class AnvilReadAhead implements AutoCloseable {
 
     public Chunk read(WorldServer world, ChunkPos pos, AnvilChunkLoader loader, boolean target) throws IOException {
         var ready = target ? take(world, pos, loader) : null;
-        return ready != null ? ready : load(world, pos, loader);
+        return ready != null ? ready.chunk() : load(world, pos, loader);
+    }
+
+    public TerrainFrame takeFrame(WorldServer world, ChunkPos pos) {
+        if (pending.isEmpty()) return null;
+        var provider = world.theChunkProviderServer;
+        if (!(provider.currentChunkLoader instanceof AnvilChunkLoader loader) || provider.chunkExists(pos.x(), pos.z()))
+            return null;
+        var ready = take(world, pos, loader);
+        return ready == null ? null : ready.capture();
     }
 
     // Forge stage one only. Registration, entities and population stay on the server thread.
@@ -121,7 +151,7 @@ public class AnvilReadAhead implements AutoCloseable {
         return chunk;
     }
 
-    private Chunk take(WorldServer world, ChunkPos pos, AnvilChunkLoader loader) {
+    private Prepared take(WorldServer world, ChunkPos pos, AnvilChunkLoader loader) {
         if (pending.isEmpty()) return null;
         var entry = pending.remove(new Key(world, pos));
         if (entry == null) return null;

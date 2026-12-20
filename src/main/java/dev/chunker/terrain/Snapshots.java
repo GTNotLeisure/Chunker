@@ -11,18 +11,28 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.NibbleArray;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import dev.chunker.area.ChunkPos;
+import gnu.trove.set.hash.TIntHashSet;
 
 public class Snapshots {
 
     private static final MethodHandle EXTENDED_ID = findExtendedId();
+
+    private static final byte[] DARK = new byte[CELLS / 2];
+    private static final byte[] SKY = new byte[CELLS / 2];
+
+    static {
+        Arrays.fill(SKY, (byte) 0xFF);
+    }
 
     private Snapshots() {}
 
@@ -48,20 +58,59 @@ public class Snapshots {
     }
 
     public static TerrainFrame capture(Chunk chunk) {
+        return capture(chunk, null);
+    }
+
+    // Only the private, unregistered chunk produced by a stage-one Anvil read may be scanned off thread.
+    private static class Staged {
+
+        private final TIntHashSet ids = new TIntHashSet();
+        private final long[][] sections = new long[SECTIONS][];
+        private final boolean sky;
+
+        private Staged(boolean sky) {
+            this.sky = sky;
+        }
+
+        private boolean canonical(int id) {
+            return blockId(Block.getBlockById(id)) == id;
+        }
+    }
+
+    public static Supplier<TerrainFrame> stage(Chunk chunk, boolean sky) {
+        if (EXTENDED_ID == null || chunk.getClass() != Chunk.class || chunk.isChunkLoaded) return null;
+        var storage = chunk.getBlockStorageArray();
+        var staged = new Staged(sky);
+        var ids = new SectionIds(staged.ids);
+        for (int sy = 0; sy < SECTIONS; sy++) {
+            var source = storage[sy];
+            if (source == null) continue;
+            if (source.getClass() != ExtendedBlockStorage.class) return null;
+            staged.sections[sy] = section(source, sky, ids);
+        }
+        // Bind the scan to its source. Only the server may resolve biome and registry entries.
+        return () -> capture(chunk, staged);
+    }
+
+    private static TerrainFrame capture(Chunk chunk, Staged staged) {
         int[] biomes = new int[COLUMNS];
         var manager = chunk.worldObj.getWorldChunkManager();
         for (int i = 0; i < COLUMNS; i++) {
             var biome = chunk.getBiomeGenForWorldCoords(i & 15, i >> 4, manager);
             biomes[i] = biome == null ? 0 : biome.biomeID;
         }
-        long[][] sections = new long[SECTIONS][];
-        var storage = chunk.getBlockStorageArray();
-        var ids = EXTENDED_ID == null ? null : new SectionIds();
-        for (int sy = 0; sy < SECTIONS; sy++) {
-            var source = storage[sy];
-            if (source == null) continue;
-            boolean hasSky = !chunk.worldObj.provider.hasNoSky && source.getSkylightArray() != null;
-            sections[sy] = source.isEmpty() ? lighting(source, hasSky) : blocks(source, hasSky, ids);
+        boolean sky = !chunk.worldObj.provider.hasNoSky;
+        long[][] sections;
+        // Resolve aliases and missing IDs on the server. Unusual registries keep the normal capture path.
+        if (staged != null && staged.sky == sky && staged.ids.forEach(staged::canonical)) {
+            sections = staged.sections;
+        } else {
+            sections = new long[SECTIONS][];
+            var storage = chunk.getBlockStorageArray();
+            var ids = EXTENDED_ID == null ? null : new SectionIds(null);
+            for (int sy = 0; sy < SECTIONS; sy++) {
+                if (storage[sy] != null) sections[sy] = section(storage[sy], sky, ids);
+            }
         }
         return new TerrainFrame(
             chunk.worldObj.provider.dimensionId,
@@ -73,16 +122,31 @@ public class Snapshots {
             chunk.isTerrainPopulated);
     }
 
+    private static long[] section(ExtendedBlockStorage source, boolean sky, SectionIds ids) {
+        boolean hasSky = sky && source.getSkylightArray() != null;
+        return source.isEmpty() ? lighting(source, hasSky) : blocks(source, hasSky, ids);
+    }
+
     // Registry aliases and missing IDs must be resolved against the current snapshot.
     private static class SectionIds {
 
         private final int[] keys = new int[64];
         private final int[] values = new int[keys.length];
 
+        private final TIntHashSet staged;
+
+        private SectionIds(TIntHashSet staged) {
+            this.staged = staged;
+        }
+
         private int resolve(int raw) {
             int slot = raw & (keys.length - 1);
             if (keys[slot] != raw + 1) {
-                values[slot] = blockId(Block.getBlockById(raw));
+                if (staged == null) values[slot] = blockId(Block.getBlockById(raw));
+                else {
+                    staged.add(raw);
+                    values[slot] = raw;
+                }
                 keys[slot] = raw + 1;
             }
             return values[slot];
@@ -119,8 +183,15 @@ public class Snapshots {
         return cells;
     }
 
+    private static boolean uniform(NibbleArray light, byte[] expected) {
+        return light != null && light.getClass() == NibbleArray.class && Arrays.equals(light.data, expected);
+    }
+
     // Air may carry torch light or shadows. Allocate only when a cell differs from the implicit empty layer.
     private static long[] lighting(ExtendedBlockStorage source, boolean hasSky) {
+        // The normal empty layer needs no per-voxel queries. Custom storage retains its own getters.
+        if (source.getClass() == ExtendedBlockStorage.class && uniform(source.getBlocklightArray(), DARK)
+            && (!hasSky || uniform(source.getSkylightArray(), SKY))) return null;
         long uniform = TerrainFrame.voxel(0, hasSky ? 15 : 0, 0);
         long[] cells = null;
         for (int n = 0; n < CELLS; n++) {

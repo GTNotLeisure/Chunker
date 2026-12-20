@@ -5,8 +5,6 @@ import static dev.chunker.terrain.TerrainFrame.COLUMNS;
 import static dev.chunker.terrain.TerrainFrame.SECTIONS;
 
 import java.lang.reflect.Method;
-import java.util.HashMap;
-import java.util.Map;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -14,6 +12,8 @@ import net.minecraft.world.biome.BiomeGenBase;
 
 import dev.chunker.mixins.late.LegacyModelsAccessor;
 import dev.chunker.terrain.TerrainFrame;
+import gnu.trove.map.hash.TIntLongHashMap;
+import gnu.trove.map.hash.TLongLongHashMap;
 
 public class TerrainWriter {
 
@@ -24,8 +24,10 @@ public class TerrainWriter {
     private final Method registerBlock;
     private final Method registerBiome;
     private final boolean sky;
-    private final Map<Long, Long> materials = new HashMap<>();
-    private final Map<Integer, Long> biomes = new HashMap<>();
+    // Index zero is a valid palette entry. Cache its bit pattern without boxing per column or span.
+    private static final long UNKNOWN = -1L;
+    private final TLongLongHashMap materials = new TLongLongHashMap(128, 0.5f, 0, UNKNOWN);
+    private final TIntLongHashMap biomes = new TIntLongHashMap(64, 0.5f, 0, UNKNOWN);
     private final long[] biomeBits = new long[COLUMNS];
     private final long[] topBits = new long[COLUMNS];
     private final StaticMaterials ordinary = new StaticMaterials(this::material);
@@ -160,8 +162,8 @@ public class TerrainWriter {
     private long biome(int id) throws ReflectiveOperationException {
         var registry = BiomeGenBase.getBiomeGenArray();
         if (id < 0 || id >= registry.length || registry[id] == null) id = BiomeGenBase.plains.biomeID;
-        Long known = biomes.get(id);
-        if (known != null) return known;
+        long known = biomes.get(id);
+        if (known != UNKNOWN) return known;
         int index = (int) registerBiome.invoke(runtime, id);
         if (index < 0 || index >= 512) throw new IllegalStateException("Voxy biome palette overflow");
         long bits = (long) index << 47;
@@ -171,8 +173,8 @@ public class TerrainWriter {
 
     private long material(long state) throws Exception {
         if (state == 0) return 0;
-        Long known = materials.get(state);
-        if (known != null) return known;
+        long known = materials.get(state);
+        if (known != UNKNOWN) return known;
         Block block = Block.getBlockById(TerrainFrame.id(state));
         if (block == null || block == Blocks.air) return 0;
         String name = Block.blockRegistry.getNameForObject(block);
