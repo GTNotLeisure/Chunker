@@ -92,7 +92,8 @@ public abstract class RwgTerrainMixin {
         if (biomeData.length != RwgMountains.SAMPLES
             || !((Object) this instanceof RwgSurface.Detached) && !ChunkAccess.generating())
             return nearbyMountainChainInfluence(x, z);
-        // Every supported stride visits (0, 0) first right after the biome grid is populated, so prepare the mountain lookup there.
+        // Every supported stride visits (0, 0) first right after the biome grid is populated, so prepare the mountain
+        // lookup there.
         if (x == 0 && z == 0) {
             if (chunker$mountains == null) chunker$mountains = new RwgMountains();
             chunker$mountains.prepare(biomeData);

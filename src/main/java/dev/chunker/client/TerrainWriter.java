@@ -47,7 +47,8 @@ public class TerrainWriter {
      * require Roxy capture, or {@link #BUSY} if the runtime queue has no room.
      */
     public int submit(TerrainFrame frame) throws Exception {
-        // Ensure there is room for all sections in the column before registering models; the renderer is the only producer.
+        // Ensure there is room for all sections in the column before registering models; the renderer is the only
+        // producer.
         if ((int) capacity.invoke(runtime) < SECTIONS) return BUSY;
         for (int i = 0; i < COLUMNS; i++) biomeBits[i] = biome(frame.biomes()[i]);
         var layers = frame.surface() == null ? voxels(frame.sections()) : columns(frame);
@@ -80,7 +81,8 @@ public class TerrainWriter {
             if (sections[sy] != null) layers[sy] = ordinary.map(sections[sy], biomeBits, sky);
             capture |= layers[sy] == null;
         }
-        // Leave one section for capture so the queue update replaces any pending or partially captured column; prefer an empty top section.
+        // Leave one section for capture so the queue update replaces any pending or partially captured column; prefer
+        // an empty top section.
         if (!capture) layers[SECTIONS - 1] = null;
         return layers;
     }
@@ -98,7 +100,8 @@ public class TerrainWriter {
         long water = material(TerrainFrame.state(Block.getIdFromBlock(Blocks.water), 0));
         long[] solid = null, empty = null;
         var layers = new long[SECTIONS][];
-        // The runtime never mutates submitted arrays, so uniform solid or empty vertical sections can share a single buffer.
+        // The runtime never mutates submitted arrays, so uniform solid or empty vertical sections can share a single
+        // buffer.
         for (int sy = 0; sy < SECTIONS; sy++) {
             int base = sy << 4;
             long[] cells;

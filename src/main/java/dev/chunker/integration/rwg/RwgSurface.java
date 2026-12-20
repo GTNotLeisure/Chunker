@@ -118,7 +118,8 @@ public class RwgSurface {
     }
 
     public RwgSurface fork() {
-        // Share the read-only noise table across workers while giving each worker its own manager, generator, and column buffers.
+        // Share the read-only noise table across workers while giving each worker its own manager, generator, and
+        // column buffers.
         return RwgNoise.withMode(
             RwgNoise.simplex(noise),
             () -> new RwgSurface(cell.getSeed(), continents, ids, noise, manager.grid));

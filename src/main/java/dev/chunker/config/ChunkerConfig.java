@@ -312,7 +312,8 @@ public class ChunkerConfig {
         var config = ConfigurationManager.getConfig(ChunkerConfig.class);
         if (!config.getConfigFile()
             .equals(file)) throw new IllegalArgumentException("Unexpected configuration " + file);
-        // Forge merges reloaded files into cached categories, so reset properties first so removed keys revert to defaults.
+        // Forge merges reloaded files into cached categories, so reset properties first so removed keys revert to
+        // defaults.
         if (!config.isChild) {
             for (var name : config.getCategoryNames()) {
                 config.getCategory(name)
@@ -321,7 +322,8 @@ public class ChunkerConfig {
             }
         }
         ConfigurationManager.reloadConfig(ChunkerConfig.class, Chunker.ID);
-        // GTNHLib's enum parser falls back to the default on invalid values, so keep mode as a string and disable streaming on unknown values.
+        // GTNHLib's enum parser falls back to the default on invalid values, so keep mode as a string and disable
+        // streaming on unknown values.
         config.getCategory("terrain")
             .get("mode")
             .setValidValues(

@@ -80,7 +80,8 @@ public class AnvilReadAhead implements AutoCloseable {
             try {
                 var data = loader.loadChunk__Async(key.world(), pos.x(), pos.z());
                 if (data == null) return complete ? Prepared.POPULATED : null;
-                // If loadChunk__Async returned a Chunk, a pending save or custom loader took the normal Forge path instead of our stream probe.
+                // If loadChunk__Async returned a Chunk, a pending save or custom loader took the normal Forge path
+                // instead of our stream probe.
                 return data[0] instanceof Chunk chunk && chunk.isAtLocation(pos.x(), pos.z())
                     && chunk.isTerrainPopulated ? new Prepared(chunk, null) : null;
             } finally {
@@ -105,7 +106,8 @@ public class AnvilReadAhead implements AutoCloseable {
         try (input) {
             reader.complete = reader.buffer.complete(input, x, z, reader.revision);
         }
-        // Consume the stream for this speculative probe only; if the check is inconclusive, a full read will run on demand.
+        // Consume the stream for this speculative probe only; if the check is inconclusive, a full read will run on
+        // demand.
         return null;
     }
 
@@ -218,7 +220,8 @@ public class AnvilReadAhead implements AutoCloseable {
                 .resolve("region"),
             pos.x(),
             pos.z());
-        // RegionFileCache creates missing region files even on reads, so check on disk first to avoid creating empty files.
+        // RegionFileCache creates missing region files even on reads, so check on disk first to avoid creating empty
+        // files.
         BasicFileAttributes attributes;
         try {
             attributes = Files.readAttributes(path, BasicFileAttributes.class);
@@ -228,7 +231,8 @@ public class AnvilReadAhead implements AutoCloseable {
         if (!attributes.isRegularFile()) throw new IOException("Expected an Anvil region file at " + path);
         long length = attributes.size();
         if (length < Regions.HEADER || length % Regions.SECTOR != 0) {
-            // File attributes can lag behind a recent write, so confirm the size through an open channel before rejecting the region.
+            // File attributes can lag behind a recent write, so confirm the size through an open channel before
+            // rejecting the region.
             try (var channel = Files.newByteChannel(path)) {
                 length = channel.size();
             }
@@ -238,12 +242,14 @@ public class AnvilReadAhead implements AutoCloseable {
         return true;
     }
 
-    // Performs Forge's stage-one chunk deserialization only; registration, entities, and population stay on the server thread.
+    // Performs Forge's stage-one chunk deserialization only; registration, entities, and population stay on the server
+    // thread.
     public static Chunk load(WorldServer world, ChunkPos pos, AnvilChunkLoader loader) throws IOException {
         if (!exists(loader, pos)) return null;
         Object[] data = loader.loadChunk__Async(world, pos.x(), pos.z());
         if (data == null) {
-            // Some Anvil loaders return null for both missing chunks and read failures, so distinguish them via the region index.
+            // Some Anvil loaders return null for both missing chunks and read failures, so distinguish them via the
+            // region index.
             if (RegionFileCache.createOrLoadRegionFile(loader.chunkSaveLocation, pos.x(), pos.z())
                 .isChunkSaved(pos.x() & 31, pos.z() & 31)) throw new IOException("Unreadable Anvil chunk at " + pos);
             return null;
@@ -268,7 +274,8 @@ public class AnvilReadAhead implements AutoCloseable {
             if (result != null) hits++;
             return result;
         } catch (ExecutionException ignored) {
-            // Discard speculative read failures so the caller falls back to a normal synchronous read with standard error handling.
+            // Discard speculative read failures so the caller falls back to a normal synchronous read with standard
+            // error handling.
             return null;
         } catch (InterruptedException interrupted) {
             Thread.currentThread()
@@ -290,7 +297,8 @@ public class AnvilReadAhead implements AutoCloseable {
 
     public void unload(int dimension) {
         clear(dimension);
-        // Wait for any in-progress Anvil reads to finish, since cancelling futures cannot stop a read already inside the loader.
+        // Wait for any in-progress Anvil reads to finish, since cancelling futures cannot stop a read already inside
+        // the loader.
         var barrier = lifecycle.writeLock();
         barrier.lock();
         barrier.unlock();

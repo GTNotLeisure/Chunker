@@ -105,7 +105,8 @@ public abstract class RwgBiomeMixin implements RwgNoise.Source {
             && ChunkAccess.generating()) chunker$noise.riverBed(x, z, perlin, cell, sample);
     }
 
-    // Enable the 8-block biome cache only after observing RWG clear its map, so a missing hook safely leaves caching disabled.
+    // Enable the 8-block biome cache only after observing RWG clear its map, so a missing hook safely leaves caching
+    // disabled.
     @Inject(
         method = chunker$lookup,
         at = @At(value = "INVOKE", target = "Lgnu/trove/map/hash/TLongObjectHashMap;clear()V"),

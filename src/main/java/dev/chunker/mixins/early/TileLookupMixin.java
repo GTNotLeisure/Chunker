@@ -21,7 +21,8 @@ public abstract class TileLookupMixin {
     @Unique
     private static final ChunkPosition[][] chunker$positions = new ChunkPosition[256][];
 
-    // Cache only immutable local ChunkPosition keys during generation, leaving tile entity lookup and invalidation behavior unchanged.
+    // Cache only immutable local ChunkPosition keys during generation, leaving tile entity lookup and invalidation
+    // behavior unchanged.
     @Redirect(
         method = { "getTileEntityUnsafe", "func_150806_e" },
         at = @At(value = "NEW", target = "net/minecraft/world/ChunkPosition"),

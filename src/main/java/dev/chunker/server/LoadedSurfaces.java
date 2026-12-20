@@ -73,7 +73,8 @@ public class LoadedSurfaces {
     public void subscribed(WorldServer world) {
         var scan = scans.get(world);
         if (scan == null) return;
-        // Clear cached fingerprints so the next pass republishes all surfaces, while preserving queued edits and the current pass.
+        // Clear cached fingerprints so the next pass republishes all surfaces, while preserving queued edits and the
+        // current pass.
         scan.fingerprints.clear();
         scan.started = 0;
     }
@@ -99,7 +100,8 @@ public class LoadedSurfaces {
             limit = Math.min(size, limit);
             if (cursor >= limit && (started == 0 || tick - started >= interval)) {
                 if (fingerprints.size() > Math.max(256, size * 3)) fingerprints = new LinkedHashMap<>(256, .75f, true);
-                // Snapshot only the list length to avoid copying the world's loaded chunk list or holding chunk references.
+                // Snapshot only the list length to avoid copying the world's loaded chunk list or holding chunk
+                // references.
                 started = tick;
                 cursor = 0;
                 limit = size;
@@ -121,7 +123,8 @@ public class LoadedSurfaces {
             if (!eligible(world, chunk)) return true;
             var pos = new ChunkPos(chunk.xPosition, chunk.zPosition);
             if (!pos.valid() || pending.containsKey(pos)) return true;
-            // Defer newly seen chunks with no watching players so chunks temporarily borrowed by pregeneration can unload first.
+            // Defer newly seen chunks with no watching players so chunks temporarily borrowed by pregeneration can
+            // unload first.
             if (!fingerprints.containsKey(pos) && !world.getPlayerManager()
                 .func_152621_a(pos.x(), pos.z())) schedule(pos, tick);
             else sample(world, chunk, pos, tick, sink);
@@ -143,7 +146,8 @@ public class LoadedSurfaces {
                 scratch = surface;
                 return;
             }
-            // Detach the scratch buffer before publishing, since one subscriber may keep it even if another asks to retry.
+            // Detach the scratch buffer before publishing, since one subscriber may keep it even if another asks to
+            // retry.
             scratch = null;
             if (!sink.publish(world, pos, surface, fingerprint)) {
                 fingerprints.remove(pos);
@@ -151,7 +155,8 @@ public class LoadedSurfaces {
                 return;
             }
             fingerprints.put(pos, fingerprint);
-            // Cap the fingerprint cache relative to the currently loaded chunks so it stays bounded as players move around.
+            // Cap the fingerprint cache relative to the currently loaded chunks so it stays bounded as players move
+            // around.
             if (fingerprints.size() > 2 * world.theChunkProviderServer.loadedChunks.size())
                 fingerprints.pollFirstEntry();
         }

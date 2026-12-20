@@ -118,7 +118,8 @@ public class ServerTerrain implements AutoCloseable {
     private record Viewer(EntityPlayerMP player, TerrainStream stream, int x, int z, int viewDistance) {
 
         private boolean watches(ChunkPos pos) {
-            // Check distance to the player's current chunk because login or teleport can briefly leave watchers at the old position.
+            // Check distance to the player's current chunk because login or teleport can briefly leave watchers at the
+            // old position.
             if (Math.abs(pos.x() - x) > viewDistance || Math.abs(pos.z() - z) > viewDistance) return false;
             if (stream.includeLoaded() && player.playerNetServerHandler.netManager.isLocalChannel()
                 && !stream.scan()
@@ -158,7 +159,8 @@ public class ServerTerrain implements AutoCloseable {
                 entry -> !entry.getKey()
                     .isChannelOpen() || entry.getValue()
                         .expired(tick));
-        // Invalidate stale preview samplers before draining streams so an outdated noise configuration cannot send old previews.
+        // Invalidate stale preview samplers before draining streams so an outdated noise configuration cannot send old
+        // previews.
         samplers.entrySet()
             .removeIf(entry -> {
                 var world = entry.getKey();
@@ -230,7 +232,8 @@ public class ServerTerrain implements AutoCloseable {
     private void prepareTerrain(WorldServer world, TerrainPreparation source, ChunkPos pos) {
         if (failedTerrain.contains(source.getClass())) return;
         try {
-            // Find the first unloaded corner of the 2x2 neighborhood to prepare, checking only the standard provider's loaded index.
+            // Find the first unloaded corner of the 2x2 neighborhood to prepare, checking only the standard provider's
+            // loaded index.
             var provider = world.theChunkProviderServer;
             for (int corner = 3; corner >= 0; corner--) {
                 int x = pos.x() + (corner & 1), z = pos.z() + (corner >>> 1);
@@ -255,7 +258,8 @@ public class ServerTerrain implements AutoCloseable {
         var manager = world.getWorldChunkManager();
         if (manager instanceof PopulationPreparation source) preparePopulation(source, chunkX, chunkZ);
 
-        // Loading one corner can trigger multiple population callbacks; only start lookahead for the active target chunk.
+        // Loading one corner can trigger multiple population callbacks; only start lookahead for the active target
+        // chunk.
         var target = generation;
         if (target == null || target.world() != world
             || target.pos()
@@ -459,7 +463,8 @@ public class ServerTerrain implements AutoCloseable {
             }
         }
         Chunk chunk = access.read(world, pos);
-        // Refreshes are read-only and never trigger generation, though population may have touched an unpopulated frontier chunk.
+        // Refreshes are read-only and never trigger generation, though population may have touched an unpopulated
+        // frontier chunk.
         if (refresh && (chunk == null || !chunk.isTerrainPopulated)) {
             if (scan.awaitingInitial(pos)) throw new IOException("Newly populated chunk not readable at " + pos);
             scan.mark(pos);
@@ -468,7 +473,8 @@ public class ServerTerrain implements AutoCloseable {
         if (settings.mode() == Mode.REAL && (chunk == null || !chunk.isTerrainPopulated)) {
             chunk = generate(world, pos, false, scan::peekTarget);
             realChunks++;
-            // Defer capturing so population and the initial save are folded into one snapshot, storing only coordinates rather than unloaded chunks.
+            // Defer capturing so population and the initial save are folded into one snapshot, storing only coordinates
+            // rather than unloaded chunks.
             if (!refresh && scan.defer(pos, tick + REFRESH_DELAY)) {
                 for (var viewer : viewers) {
                     var other = viewer.stream();

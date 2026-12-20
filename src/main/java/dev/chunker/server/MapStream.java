@@ -162,7 +162,8 @@ public class MapStream implements AutoCloseable {
         int updateLimit = Math.min(policy.sendPerTick(), MapPacket.WINDOW - (sent - acknowledged));
         int reserved = 0;
         if (!ready.isEmpty() && !updates.isEmpty() && updateLimit > 0) {
-            // Alternate reserving bandwidth and window space between live updates and queued tiles so neither starves, even with a one-packet limit.
+            // Alternate reserving bandwidth and window space between live updates and queued tiles so neither starves,
+            // even with a one-packet limit.
             reserveTile = !reserveTile;
             if (reserveTile) reserved = MapPacket.HEADER + ready.getFirst()
                 .data().length;
@@ -183,7 +184,8 @@ public class MapStream implements AutoCloseable {
             var pos = tile.pos();
             if (savedAgain(pos)
                 || recentlyUpdated.containsKey(pos) && world.theChunkProviderServer.chunkExists(pos.x(), pos.z())) {
-                // Skip stale tiles when a newer save is pending or a live surface update already covers the loaded chunk.
+                // Skip stale tiles when a newer save is pending or a live surface update already covers the loaded
+                // chunk.
                 ready.removeFirst();
                 continue;
             }

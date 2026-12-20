@@ -115,7 +115,8 @@ public class OfflineTrim {
     private static Options parse(String[] args) throws IOException {
         var world = Path.of(args[0])
             .toRealPath();
-        // Crucible also places a level.dat inside dimension folders, but the server only locks the Overworld root directory.
+        // Crucible also places a level.dat inside dimension folders, but the server only locks the Overworld root
+        // directory.
         var parent = world.getParent();
         if (parent != null && world.getFileName()
             .toString()
@@ -254,7 +255,8 @@ public class OfflineTrim {
     private static long[] pack(List<RegionEdit> edits, Path originals, Path staged) throws IOException {
         var savings = new long[edits.size()];
         if (edits.isEmpty()) return savings;
-        // Limit concurrency so each worker holds only a bounded buffer set, and wait for all workers to close their files before committing.
+        // Limit concurrency so each worker holds only a bounded buffer set, and wait for all workers to close their
+        // files before committing.
         int workers = Math.min(
             edits.size(),
             Math.min(
@@ -338,7 +340,8 @@ public class OfflineTrim {
                 }
             }
         } catch (IOException | RuntimeException error) {
-            // Original region files are not modified until the commit loop, so clean up only the temporary files created by this staging run.
+            // Original region files are not modified until the commit loop, so clean up only the temporary files
+            // created by this staging run.
             try {
                 discard(run, originals, staged, edits, false);
             } catch (IOException cleanup) {

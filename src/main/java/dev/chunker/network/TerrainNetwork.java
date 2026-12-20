@@ -86,7 +86,8 @@ public class TerrainNetwork {
         var updates = requests.remove(manager);
         if (updates == null) return null;
         if (updates.minimum() != updates.latest()) {
-            // Re-queue the latest request for the next tick so the larger radius is restored unless a newer request arrives first.
+            // Re-queue the latest request for the next tick so the larger radius is restored unless a newer request
+            // arrives first.
             var latest = updates.latest();
             requests.putIfAbsent(manager, new Updates(latest, latest));
             if (!manager.isChannelOpen()) requests.remove(manager);

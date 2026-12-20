@@ -137,7 +137,8 @@ public class Snapshots {
                 var block = Block.getBlockById(id);
                 if (block == null) break;
                 var material = block.getMaterial();
-                // Some modded grass blocks are opaque but treated as foliage; continue down to the underlying dirt so plant-free maps still see the soil.
+                // Some modded grass blocks are opaque but treated as foliage; continue down to the underlying dirt so
+                // plant-free maps still see the soil.
                 if (material == Material.grass && block != Blocks.grass
                     && y > 0
                     && chunk.getBlock(x, y - 1, z) == Blocks.dirt) continue;
@@ -145,7 +146,8 @@ public class Snapshots {
             }
             depth = Math.max(depth, layer + 1);
         }
-        // Clear unused lower layers in the reused buffer so leftover water or foliage from a previous chunk does not affect the fingerprint or encoded size.
+        // Clear unused lower layers in the reused buffer so leftover water or foliage from a previous chunk does not
+        // affect the fingerprint or encoded size.
         if (reuse != null) Arrays.fill(surface.layers(), depth, MapSurface.MAX_LAYERS, null);
         return surface;
     }
@@ -177,7 +179,8 @@ public class Snapshots {
             if (source.getClass() != ExtendedBlockStorage.class) return null;
             staged.sections[sy] = section(source, sky, ids);
         }
-        // Return a supplier bound to the source chunk so biomes and block registry entries are resolved later on the server thread.
+        // Return a supplier bound to the source chunk so biomes and block registry entries are resolved later on the
+        // server thread.
         return () -> capture(chunk, staged);
     }
 
@@ -190,7 +193,8 @@ public class Snapshots {
         }
         boolean sky = !chunk.worldObj.provider.hasNoSky;
         long[][] sections;
-        // Reuse the staged sections only if sky settings match and every raw block ID is canonical; otherwise fall back to normal server-thread capture.
+        // Reuse the staged sections only if sky settings match and every raw block ID is canonical; otherwise fall back
+        // to normal server-thread capture.
         if (staged != null && staged.sky == sky && staged.ids.forEach(staged::canonical)) {
             sections = staged.sections;
         } else {
@@ -216,7 +220,8 @@ public class Snapshots {
         return source.isEmpty() ? lighting(source, hasSky) : blocks(source, hasSky, ids);
     }
 
-    // Small direct-mapped cache for resolving raw block IDs (including aliases and missing IDs) or recording them during off-thread staging.
+    // Small direct-mapped cache for resolving raw block IDs (including aliases and missing IDs) or recording them
+    // during off-thread staging.
     private static class SectionIds {
 
         private final int[] keys = new int[64];
@@ -276,9 +281,11 @@ public class Snapshots {
         return light != null && light.getClass() == NibbleArray.class && Arrays.equals(light.data, expected);
     }
 
-    // Empty air sections can still carry block light or skylight shadows; allocate an array only if any cell differs from uniform default lighting.
+    // Empty air sections can still carry block light or skylight shadows; allocate an array only if any cell differs
+    // from uniform default lighting.
     private static long[] lighting(ExtendedBlockStorage source, boolean hasSky) {
-        // Standard ExtendedBlockStorage with default dark blocklight and full skylight needs no per-voxel scan; custom subclasses still use their getters.
+        // Standard ExtendedBlockStorage with default dark blocklight and full skylight needs no per-voxel scan; custom
+        // subclasses still use their getters.
         if (source.getClass() == ExtendedBlockStorage.class && uniform(source.getBlocklightArray(), DARK)
             && (!hasSky || uniform(source.getSkylightArray(), SKY))) return null;
         long uniform = TerrainFrame.voxel(0, hasSky ? 15 : 0, 0);

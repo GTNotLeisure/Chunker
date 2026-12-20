@@ -121,7 +121,8 @@ public class ChunkAccess {
                 clear();
                 return true;
             }
-            // Loading a neighboring corner may have finished populating chunks in the frontier, so release any that are now done.
+            // Loading a neighboring corner may have finished populating chunks in the frontier, so release any that are
+            // now done.
             var iterator = neighbors.iterator();
             while (iterator.hasNext()) {
                 var chunk = iterator.next();
@@ -170,7 +171,8 @@ public class ChunkAccess {
     }
 
     public static boolean canGenerate(WorldServer world) {
-        // Some server forks (such as Crucible) only toggle save-off on dimensions loaded at the time, so also check the overworld.
+        // Some server forks (such as Crucible) only toggle save-off on dimensions loaded at the time, so also check the
+        // overworld.
         return canSave(world) && (world.provider.dimensionId == 0 || canSave(require(0)));
     }
 
@@ -224,7 +226,8 @@ public class ChunkAccess {
         if (interrupted.containsKey(dimension))
             throw new IllegalStateException("Previous generation failed near " + interrupted.get(dimension));
         if (!canGenerate(world)) throw new IllegalStateException("Saving is disabled");
-        // Verify the southeast neighbor chunks can be read before generating, since a provider may mistake a failed Anvil read for an empty slot.
+        // Verify the southeast neighbor chunks can be read before generating, since a provider may mistake a failed
+        // Anvil read for an empty slot.
         try {
             if (provider.currentChunkLoader instanceof AnvilChunkLoader loader) {
                 for (int i = 1; i < 4; i++) {
@@ -244,7 +247,8 @@ public class ChunkAccess {
             if (index != null) index.chunker$generating(true);
             var target = load(world, pos.x(), pos.z());
             if (!target.isTerrainPopulated) {
-                // In 1.7.10, terrain population requires all four chunks in the 2x2 southeast neighborhood to be loaded.
+                // In 1.7.10, terrain population requires all four chunks in the 2x2 southeast neighborhood to be
+                // loaded.
                 load(world, pos.x() + 1, pos.z());
                 load(world, pos.x(), pos.z() + 1);
                 load(world, pos.x() + 1, pos.z() + 1);
@@ -256,7 +260,8 @@ public class ChunkAccess {
             populated = true;
             return target;
         } catch (RuntimeException | LinkageError error) {
-            // Forge marks a chunk as populated before mod callbacks complete, so stop generating in this dimension to avoid keeping a half-populated chunk.
+            // Forge marks a chunk as populated before mod callbacks complete, so stop generating in this dimension to
+            // avoid keeping a half-populated chunk.
             interrupted.put(dimension, pos);
             Chunker.LOG.error(
                 "Generation interrupted near {} in dimension {}. Chunker stopped generation in this dimension. Check the save before restarting.",
@@ -285,13 +290,15 @@ public class ChunkAccess {
 
     @SubscribeEvent
     public void invalidateRead(ChunkEvent event) {
-        // Invalidate speculative reads on chunk events because ChunkDataEvent.Save fires before the loader writes the updated chunk.
+        // Invalidate speculative reads on chunk events because ChunkDataEvent.Save fires before the loader writes the
+        // updated chunk.
         if (event.world instanceof WorldServer world) reads.invalidate(world, event.getChunk());
     }
 
     @SubscribeEvent
     public void onLoad(ChunkEvent.Load event) {
-        // Track chunks loaded synchronously during our generation (including by modded populators), while ignoring pre-existing and client chunks.
+        // Track chunks loaded synchronously during our generation (including by modded populators), while ignoring
+        // pre-existing and client chunks.
         if (!isOwnerThread() || !(event.world instanceof WorldServer world)) return;
         var chunk = event.getChunk();
         // Evict any cached entry for this slot in case a mod replaces the chunk while a decorator is running.
@@ -318,10 +325,12 @@ public class ChunkAccess {
             for (var chunk : borrowed) {
                 if (!chunk.isChunkLoaded) continue;
                 int dimension = chunk.worldObj.provider.dimensionId;
-                // Keep one anchor chunk loaded in non-spawn dimensions during manual tasks so Forge does not unload the empty dimension between steps.
+                // Keep one anchor chunk loaded in non-spawn dimensions during manual tasks so Forge does not unload the
+                // empty dimension between steps.
                 if (manual && !DimensionManager.shouldLoadSpawn(dimension)
                     && anchors.putIfAbsent(dimension, chunk) == null) continue;
-                // Mod callbacks may load distant chunks; only keep unpopulated chunks in the 2x2 southeast neighborhood in the frontier.
+                // Mod callbacks may load distant chunks; only keep unpopulated chunks in the 2x2 southeast neighborhood
+                // in the frontier.
                 int dx = chunk.xPosition - pos.x();
                 int dz = chunk.zPosition - pos.z();
                 if (populated && !chunk.isTerrainPopulated && dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1) {
@@ -329,7 +338,8 @@ public class ChunkAccess {
                         .keep(chunk);
                     continue;
                 }
-                // Queue the chunk for unload; Forge defers unloads, so a subsequent load in the same batch can still cancel it.
+                // Queue the chunk for unload; Forge defers unloads, so a subsequent load in the same batch can still
+                // cancel it.
                 release(chunk);
             }
         } finally {

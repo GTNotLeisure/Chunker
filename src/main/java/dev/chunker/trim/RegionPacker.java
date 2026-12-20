@@ -27,7 +27,8 @@ public class RegionPacker implements AutoCloseable {
     private final Deflater writer = new Deflater(Deflater.BEST_COMPRESSION);
 
     /**
-     * Measures the packed size of a region file by running the same compression and validation steps without writing an output file.
+     * Measures the packed size of a region file by running the same compression and validation steps without writing an
+     * output file.
      */
     public long measure(Path source) throws IOException {
         return transfer(source, null);
@@ -90,7 +91,8 @@ public class RegionPacker implements AutoCloseable {
         int bytes = Integer.BYTES + length;
         int limit = (bytes - 1) / SECTOR * SECTOR;
         input.limit(limit + SECTOR);
-        // Skip recompression unless it has a realistic chance of crossing a 4 KiB sector boundary and actually saving disk space.
+        // Skip recompression unless it has a realistic chance of crossing a 4 KiB sector boundary and actually saving
+        // disk space.
         if (limit == 0 || input.get(Integer.BYTES) != ZLIB || bytes - limit > bytes / 8) return input;
         reader.reset();
         reader.setInput(input.array(), PREFIX, bytes - PREFIX);
@@ -101,7 +103,8 @@ public class RegionPacker implements AutoCloseable {
         }
         if (reader.getRemaining() != 0) return input;
 
-        // Most standard Anvil chunks can save at most one sector, so try a faster compression level first and escalate only if needed.
+        // Most standard Anvil chunks can save at most one sector, so try a faster compression level first and escalate
+        // only if needed.
         int level = initialLevel(bytes, bytes - limit);
         int compressed = deflate(size, limit, level);
         if (compressed == 0 && level != Deflater.BEST_COMPRESSION)

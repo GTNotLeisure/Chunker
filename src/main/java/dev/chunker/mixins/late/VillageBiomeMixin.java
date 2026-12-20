@@ -23,7 +23,8 @@ public abstract class VillageBiomeMixin {
     @Unique
     private static volatile Map.Entry<String[], Map<?, ?>> chunker$rules;
 
-    // These callers only read the parsed biome map, so cache one snapshot per class instead of re-parsing for every village piece.
+    // These callers only read the parsed biome map, so cache one snapshot per class instead of re-parsing for every
+    // village piece.
     @WrapOperation(
         method = { "func_75047_a(II)Z", "canSpawnStructureAtCoords(II)Z", "populateVillageFields",
             "getNextVillageStructureComponent", "generateAndAddRoadPiece" },

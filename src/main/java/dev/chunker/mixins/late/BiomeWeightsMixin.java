@@ -40,7 +40,8 @@ public abstract class BiomeWeightsMixin {
     private static double chunker$weight(Number value) {
         if (value instanceof Integer integer) return integer.doubleValue();
         if (value instanceof Double number) return number.isNaN() ? Double.NaN : number;
-        // Parse non-integer/double numbers via toString() because widening a Float directly to double can differ from its decimal value.
+        // Parse non-integer/double numbers via toString() because widening a Float directly to double can differ from
+        // its decimal value.
         return Double.parseDouble(value.toString());
     }
 }

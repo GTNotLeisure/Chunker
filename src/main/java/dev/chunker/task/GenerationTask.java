@@ -79,7 +79,8 @@ public class GenerationTask implements AutoCloseable {
     private boolean prepare() throws IOException, ExecutionException, InterruptedException {
         var path = store.coordinates(id);
         if (preparing == null && !Files.isRegularFile(path)) {
-            // Refuse to regenerate the coordinate snapshot once progress has started, because a new scan could produce coordinates in a different order.
+            // Refuse to regenerate the coordinate snapshot once progress has started, because a new scan could produce
+            // coordinates in a different order.
             if (next != 0) throw new IOException("Missing coordinate snapshot " + path);
             preparing = scan.get();
         }
@@ -149,7 +150,8 @@ public class GenerationTask implements AutoCloseable {
             try {
                 pos = traversal.at(index);
             } catch (IOException unavailable) {
-                // Ignore read errors during look-ahead; only the ordered step should fail the task or advance the checkpoint.
+                // Ignore read errors during look-ahead; only the ordered step should fail the task or advance the
+                // checkpoint.
                 return;
             }
             if (selected(pos)) request.accept(pos);
@@ -181,7 +183,8 @@ public class GenerationTask implements AutoCloseable {
             completed++;
             last = pos;
             if (selection.limit() > 0) {
-                // Carry up to one server tick (50 ms) of timing credit; resetting to now after every chunk would cap fast tasks at 20 chunks per second.
+                // Carry up to one server tick (50 ms) of timing credit; resetting to now after every chunk would cap
+                // fast tasks at 20 chunks per second.
                 long period = Math.max(1, 1_000_000_000L / selection.limit());
                 nextAllowed = now - Math.min(now - nextAllowed, 50_000_000L) + period;
             }
@@ -249,7 +252,8 @@ public class GenerationTask implements AutoCloseable {
             close();
             store.remove(checkpoint());
         } catch (IOException error) {
-            // Clear the traversal so a retry reopens the coordinate snapshot, since Windows requires closing the file before deleting it.
+            // Clear the traversal so a retry reopens the coordinate snapshot, since Windows requires closing the file
+            // before deleting it.
             if (scan != null) traversal = null;
             state = State.PAUSED;
             throw error;

@@ -92,7 +92,8 @@ public class DistantTerrain implements TerrainSink {
 
     @Override
     public boolean includeLoaded() {
-        // Distant Horizons' native lighting pass can lag behind the first distant tiles by several seconds on new worlds.
+        // Distant Horizons' native lighting pass can lag behind the first distant tiles by several seconds on new
+        // worlds.
         return true;
     }
 
@@ -103,7 +104,8 @@ public class DistantTerrain implements TerrainSink {
             .x(),
             z = frame.pos()
                 .z();
-        // Each Distant Horizons leaf section covers 4x4 chunks; batch adjacent updates before compressing and baking skylight.
+        // Each Distant Horizons leaf section covers 4x4 chunks; batch adjacent updates before compressing and baking
+        // skylight.
         long key = DhSectionPos.encode(DhSectionPos.SECTION_BLOCK_DETAIL_LEVEL, x >> 2, z >> 2);
         var batch = batches.get(key);
         if (batch == null && batches.size() >= MAX_SECTIONS) return false;
@@ -161,7 +163,8 @@ public class DistantTerrain implements TerrainSink {
         }
 
         private boolean due(long now, boolean full) {
-            // Scattered chunk saves rarely fill a full 4x4 section, so flush partial batches early when the queue is full.
+            // Scattered chunk saves rarely fill a full 4x4 section, so flush partial batches early when the queue is
+            // full.
             return data != null && available() && (full || mask == 0xFFFF || now - created >= MERGE_NANOS);
         }
 
@@ -170,7 +173,8 @@ public class DistantTerrain implements TerrainSink {
         }
 
         private void flush(IDhClientLevel level) {
-            // Send only one update at a time per section key; Distant Horizons owns the buffer until the async callback completes.
+            // Send only one update at a time per section key; Distant Horizons owns the buffer until the async callback
+            // completes.
             var submitted = data;
             write = level.getFullDataProvider()
                 .updateDataSourceAsync(submitted)

@@ -57,7 +57,8 @@ public class MapPainter {
     }
 
     private static ChunkPainter painter(BufferedImage buffer, BufferedImage target) {
-        // Clear the target image before rendering so unresolved mod blocks cannot leave stale pixels from a previous tile.
+        // Clear the target image before rendering so unresolved mod blocks cannot leave stale pixels from a previous
+        // tile.
         var pixels = (DataBufferInt) target.getRaster()
             .getDataBuffer();
         Arrays.fill(pixels.getData(), ChunkPainter.COLOR_VOID);
@@ -84,7 +85,8 @@ public class MapPainter {
                     access.remember(heights);
                 } finally {
                     heights = null;
-                    // Clear cached heights and slopes after each draw so stale neighbor data is never reused across worlds or updates.
+                    // Clear cached heights and slopes after each draw so stale neighbor data is never reused across
+                    // worlds or updates.
                     chunkSurfaceHeights.invalidateAll();
                     chunkSurfaceSlopes.invalidate(key);
                     columnPropertiesCache.invalidateAll();
@@ -99,7 +101,8 @@ public class MapPainter {
             height = super.getSurfaceBlockHeight(chunk, x, z, cache);
             // A truncated column may end in open water without a seabed, so fall back to the water surface height.
             if (mapBathymetry && height == 0) height = getColumnProperty(PROP_WATER_HEIGHT, height, chunk, x, z);
-            // Clamp to the lowest available layer in case a compressed column ends on a plant or non-shadow-casting block.
+            // Clamp to the lowest available layer in case a compressed column ends on a plant or non-shadow-casting
+            // block.
             return heights[x][z] = Math.max(
                 height,
                 MapBlockAccess.current()

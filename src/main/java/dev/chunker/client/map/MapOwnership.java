@@ -33,7 +33,8 @@ public class MapOwnership {
         this.directory = directory;
     }
 
-    // Returns true only if the tile still matches our last imported hash, so any native JourneyMap redraw immediately takes ownership.
+    // Returns true only if the tile still matches our last imported hash, so any native JourneyMap redraw immediately
+    // takes ownership.
     public boolean mayRefresh(ChunkPos pos, boolean night, BufferedImage image, int x, int z) {
         long previous = region(pos).hashes[slot(pos, night)];
         return previous != 0 && previous == hash(image, x, z);
@@ -101,7 +102,8 @@ public class MapOwnership {
                         try {
                             restore(row);
                         } catch (IllegalArgumentException error) {
-                            // Skip corrupted lines so an interrupted append does not hide valid batches written afterward.
+                            // Skip corrupted lines so an interrupted append does not hide valid batches written
+                            // afterward.
                             warn(error);
                         }
                     }

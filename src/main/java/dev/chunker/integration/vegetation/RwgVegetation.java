@@ -63,7 +63,8 @@ public class RwgVegetation {
         }
 
         private int anchor(ChunkManagerRealistic manager) {
-            // Cache the root height for neighboring chunks; concurrent misses compute the same value deterministically on separate managers.
+            // Cache the root height for neighboring chunks; concurrent misses compute the same value deterministically
+            // on separate managers.
             int height = anchor;
             if (height == Integer.MIN_VALUE) {
                 height = (int) manager.getNoiseAt(x, z);
@@ -118,7 +119,8 @@ public class RwgVegetation {
             }
             var decorator = decorator(base);
             int attempts = decorator == null ? 0 : Math.clamp(decorator.treesPerChunk, 0, 32);
-            // Match optional mod biomes by class name since their numeric IDs can be remapped, and cache the result once per world.
+            // Match optional mod biomes by class name since their numeric IDs can be remapped, and cache the result
+            // once per world.
             Form[] forms = switch (base.getClass()
                 .getSimpleName()) {
                 case "BiomeGenSacredSprings" -> new Form[] { Form.SACRED_OAK };
@@ -143,7 +145,8 @@ public class RwgVegetation {
             return new Decoration(attempts, forms, oasis, soil ? Block.getIdFromBlock(top) : -1);
         }
 
-        // Biomes O' Plenty subclasses shadow the vanilla decorator field with a more specific public field; use reflection to avoid a hard dependency.
+        // Biomes O' Plenty subclasses shadow the vanilla decorator field with a more specific public field; use
+        // reflection to avoid a hard dependency.
         private static BiomeDecorator decorator(BiomeGenBase base) {
             for (var field : base.getClass()
                 .getFields()) {
@@ -199,7 +202,8 @@ public class RwgVegetation {
     public long[] sample(ChunkPos pos, long[] surface, RealisticBiomeBase[] biomeData, ChunkManagerRealistic manager) {
         var plot = new Plot(pos.x() << 4, pos.z() << 4, surface, biomeData, manager);
         // Note that live Forge decoration hooks may consume extra RNG values compared to this preview.
-        // Population starts 8 blocks into each source chunk, so checking 4 origin chunks covers every intersecting tree crown.
+        // Population starts 8 blocks into each source chunk, so checking 4 origin chunks covers every intersecting tree
+        // crown.
         for (int z = pos.z() - 1; z <= pos.z(); z++) {
             for (int x = pos.x() - 1; x <= pos.x(); x++) {
                 for (var plant : origin(manager, x, z).plants) plot.grow(plant);
@@ -231,7 +235,8 @@ public class RwgVegetation {
         float river = -manager.getRiverStrength(x + 16, z + 16);
         var random = new Random((cx * scaleX + cz * scaleZ) ^ seed);
         var plants = new ArrayList<Plant>();
-        // Iterate in RWG2's internal biome ID order; support biomes run their full decorator once their weight exceeds 30%.
+        // Iterate in RWG2's internal biome ID order; support biomes run their full decorator once their weight exceeds
+        // 30%.
         for (int id = 0; id < counts.length; id++) {
             if (counts[id] == 0 || decorations[id] == null) continue;
             var biome = RealisticBiomeBase.getBiome(id);
@@ -445,13 +450,15 @@ public class RwgVegetation {
                     && biome != RealisticBiomeBase.redDesertOasis;
                 if (!soil && !(sandy && (dryAcacia || mangrove || form == Form.PALM || form == Form.GIANT))) return;
                 if (base < (mangrove ? 61 : 62)) return;
-                // Use the shared noise-based anchor height near chunk borders unless it differs too much from local ground and would float the tree.
+                // Use the shared noise-based anchor height near chunk borders unless it differs too much from local
+                // ground and would float the tree.
                 if (!shrub && touchesBorder(px, pz, radius)) {
                     int anchor = plant.anchor(manager);
                     if (Math.abs(base - anchor) <= 2) y = anchor;
                 }
             } else {
-                // Skip crowns projected from neighboring chunks when the terrain height difference indicates an incompatible slope or riverbank.
+                // Skip crowns projected from neighboring chunks when the terrain height difference indicates an
+                // incompatible slope or riverbank.
                 y = plant.anchor(manager);
                 int edge = Math.clamp(dz, 0, 15) * 16 + Math.clamp(dx, 0, 15);
                 if (Math.abs(height(edge) - y) > radius + 2) return;

@@ -86,7 +86,8 @@ public abstract class ModernTerrainMixin implements TerrainSink {
         if (RoxyCapture.pending() == 0 || captureTimeThisFrame != 0) return;
         var client = Minecraft.getMinecraft();
         if (client.theWorld != world || client.thePlayer == null || client.isGamePaused()) return;
-        // Spend part of the render frame on pending captures (up to Roxy's normal tick budget), scaling back after slow frames.
+        // Spend part of the render frame on pending captures (up to Roxy's normal tick budget), scaling back after slow
+        // frames.
         long budget = interval > 22_000_000L ? 2_000_000L : Math.min(6_000_000L, interval * 2 / 5);
         try {
             captureUntil(start + budget);

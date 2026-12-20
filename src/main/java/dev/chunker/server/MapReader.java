@@ -135,7 +135,8 @@ public class MapReader implements AutoCloseable {
             return;
         var pos = new ChunkPos(chunk.xPosition, chunk.zPosition);
         try {
-            // Wrap encoding in a shared FutureTask so only the first reader encodes the detached surface and others reuse the bytes.
+            // Wrap encoding in a shared FutureTask so only the first reader encodes the detached surface and others
+            // reuse the bytes.
             var surface = Snapshots.map(chunk, reusable.poll());
             cache.put(new Key(loader, pos), new FutureTask<>(() -> {
                 try {
@@ -217,7 +218,8 @@ public class MapReader implements AutoCloseable {
             var snapshots = recent;
             var task = snapshots == null ? null : snapshots.getIfPresent(key);
             if (task == null) return load(world, loader, pos);
-            // Verify the chunk is actually written to the region file, since a save event can fire before the writer flushes the slot.
+            // Verify the chunk is actually written to the region file, since a save event can fire before the writer
+            // flushes the slot.
             var directory = loader.chunkSaveLocation.toPath()
                 .resolve("region");
             if (!Files.isRegularFile(Regions.file(directory, pos.x(), pos.z()))
@@ -240,7 +242,8 @@ public class MapReader implements AutoCloseable {
         var existing = cache.asMap()
             .putIfAbsent(key, task);
         if (existing != null) return existing.get();
-        // Run the task inline on the winning worker thread rather than nesting tasks or retaining a Chunk past compression.
+        // Run the task inline on the winning worker thread rather than nesting tasks or retaining a Chunk past
+        // compression.
         byte[] data = null;
         try {
             task.run();

@@ -33,7 +33,8 @@ public abstract class OreVeinMixin {
     @Unique
     private static final float[][] chunker$profiles = new float[65][];
 
-    // Inject after vanilla computes the vein endpoints and random rolls; CAPTURE_FAILSOFT disables this fast path if another mod alters the local variables.
+    // Inject after vanilla computes the vein endpoints and random rolls; CAPTURE_FAILSOFT disables this fast path if
+    // another mod alters the local variables.
     @Inject(
         method = "generate",
         slice = @Slice(
@@ -52,7 +53,8 @@ public abstract class OreVeinMixin {
             || !getClass().equals(WorldGenMinable.class)) return;
 
         var profile = chunker$profile(size);
-        // The sphere diameter is at most size / 8 + 1; keep the scratch array local so nested block callbacks cannot clobber it.
+        // The sphere diameter is at most size / 8 + 1; keep the scratch array local so nested block callbacks cannot
+        // clobber it.
         int stride = size / 8 + 3;
         var distances = new double[2 * stride];
         for (int step = 0; step <= size; step++) {
@@ -67,7 +69,8 @@ public abstract class OreVeinMixin {
             for (int py = firstY; py <= lastY; py++) distances[py - firstY] = chunker$distance(py, cy, radius);
             for (int pz = firstZ; pz <= lastZ; pz++) distances[stride + pz - firstZ] = chunker$distance(pz, cz, radius);
 
-            // The voxel containing the sphere center has the minimum Z distance; skip the entire Z row only if even that voxel is outside the sphere.
+            // The voxel containing the sphere center has the minimum Z distance; skip the entire Z row only if even
+            // that voxel is outside the sphere.
             double nearestZ = distances[stride + (int) Math.floor(cz) - firstZ];
 
             // Iterate in vanilla's X/Y/Z order, including revisiting blocks where consecutive spheres overlap.

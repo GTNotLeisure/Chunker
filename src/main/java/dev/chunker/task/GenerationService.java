@@ -101,7 +101,8 @@ public class GenerationService implements AutoCloseable {
         Path snapshot = store.coordinates(saved.id());
         return scanner.submit(() -> {
             CoordinateFile.prepare(selection, inputs, region, snapshot);
-            // Cancellation can race with the final atomic move; delete the snapshot only if the task checkpoint was already removed, since a paused task still owns it.
+            // Cancellation can race with the final atomic move; delete the snapshot only if the task checkpoint was
+            // already removed, since a paused task still owns it.
             if (Thread.currentThread()
                 .isInterrupted() && !store.exists(selection.dimension())) Files.deleteIfExists(snapshot);
             return null;

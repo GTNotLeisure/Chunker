@@ -29,7 +29,8 @@ public abstract class ChunkIndexMixin implements GenerationIndex {
         at = @At(value = "NEW", target = "it/unimi/dsi/fastutil/longs/Long2ObjectOpenHashMap"),
         require = 0)
     private Long2ObjectOpenHashMap<Object> chunker$index() {
-        // Use ChunkIndex only for the server-thread chunk map (which uses spatial keys); off-thread maps keep the original implementation.
+        // Use ChunkIndex only for the server-thread chunk map (which uses spatial keys); off-thread maps keep the
+        // original implementation.
         return "com.mitchej123.hodgepodge.util.ServerThreadLongHashMap".equals(getClass().getName()) ? new ChunkIndex()
             : new Long2ObjectOpenHashMap<>();
     }

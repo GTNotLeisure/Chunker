@@ -74,7 +74,8 @@ public class NearbyScan {
     private long resume(int newX, int newZ, int newRadius) {
         int dx = Math.abs(newX - x), dz = Math.abs(newZ - z);
         if (origin(newX) == origin(x) && origin(newZ) == origin(z)) {
-            // Moving within the same preview tile keeps the tile traversal order unchanged; only chunks near the circle's edge can become newly visible.
+            // Moving within the same preview tile keeps the tile traversal order unchanged; only chunks near the
+            // circle's edge can become newly visible.
             int margin = radius - newRadius;
             if (margin >= 0 && dx * dx + dz * dz <= margin * margin) return cursor;
             int inner = (int) (radius / Math.sqrt(2)) - reach();
@@ -142,7 +143,8 @@ public class NearbyScan {
     }
 
     private int origin(int coordinate) {
-        // Align preview tiles to 4-chunk boundaries (using floor masking) so all 16 chunks stay grouped even at negative coordinates.
+        // Align preview tiles to 4-chunk boundaries (using floor masking) so all 16 chunks stay grouped even at
+        // negative coordinates.
         return tile == PREVIEW_TILE ? coordinate & -PREVIEW_TILE : coordinate - tile / 2;
     }
 
@@ -172,12 +174,14 @@ public class NearbyScan {
                 var entry = iterator.next();
                 var revision = entry.getValue();
                 if (tick - revision.readyAt() < 0) {
-                    // Skip delayed retries that are not ready yet so they do not block normal refresh entries queued behind them.
+                    // Skip delayed retries that are not ready yet so they do not block normal refresh entries queued
+                    // behind them.
                     if (revision.delayed()) continue;
                     break;
                 }
                 var pos = entry.getKey();
-                // Keep the refresh entry until a new terrain frame is actually queued, including when shared with another player.
+                // Keep the refresh entry until a new terrain frame is actually queued, including when shared with
+                // another player.
                 if (contains(pos) && seen(pos) && !watched.test(pos)) return pos;
                 iterator.remove();
                 if (revision.initial() && !contains(pos)) forget(pos);
@@ -208,7 +212,8 @@ public class NearbyScan {
     }
 
     /**
-     * Reserves a newly generated chunk and delays its initial read until neighboring chunks have had a chance to populate it.
+     * Reserves a newly generated chunk and delays its initial read until neighboring chunks have had a chance to
+     * populate it.
      */
     public boolean defer(ChunkPos pos, int readyAt) {
         if (changes.size() >= CHANGE_LIMIT || !contains(pos) || seen(pos)) return false;
@@ -229,7 +234,8 @@ public class NearbyScan {
         }
         int retries = Math.min(MAX_READ_RETRIES + 1, revision.retries() + 1);
         boolean delayed = retries > MAX_READ_RETRIES;
-        // Re-insert the coordinate at the tail of the bounded queue; after exhausting fast retries, report once and switch to a longer backoff.
+        // Re-insert the coordinate at the tail of the bounded queue; after exhausting fast retries, report once and
+        // switch to a longer backoff.
         changes.remove(pos);
         changes.put(pos, new Revision(delayed ? readyAt + READ_BACKOFF : readyAt, true, retries));
         return delayed && !revision.delayed();

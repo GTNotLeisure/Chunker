@@ -91,7 +91,8 @@ public class TerrainStream {
         scan.center(x, z, nextRadius, real);
         if (centerX != x || centerZ != z || activeRadius != nextRadius) {
             // Older clients may acknowledge out-of-range frames without storing them. Forget any in-flight
-            // or partially sent chunks outside the new bounds before pruning acknowledgements so they are re-sent if the player returns.
+            // or partially sent chunks outside the new bounds before pruning acknowledgements so they are re-sent if
+            // the player returns.
             for (var pos : inFlight) if (!scan.contains(pos)) scan.forget(pos);
             if (offset > 0) {
                 var partial = queue.getFirst()

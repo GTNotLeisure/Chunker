@@ -38,7 +38,8 @@ public class MapBlockAccess implements IBlockAccess {
     }
 
     public ChunkMD begin(WorldClient world, ChunkPos pos, MapSurface surface) {
-        // Look up neighboring chunks before acquiring the render lock because JourneyMap may invalidate render caches during lookups.
+        // Look up neighboring chunks before acquiring the render lock because JourneyMap may invalidate render caches
+        // during lookups.
         var cache = DataCache.instance();
         var cached = cache.getCachedChunkCoordinates();
         for (int i = 0; i < nearby.length; i++) {
@@ -74,7 +75,8 @@ public class MapBlockAccess implements IBlockAccess {
         return nearby[(dz + 1) * 3 + dx + 1];
     }
 
-    // JourneyMap computes shading using north and west neighbors; cache recent biome and height samples without holding chunk or world references.
+    // JourneyMap computes shading using north and west neighbors; cache recent biome and height samples without holding
+    // chunk or world references.
     public void remember(Integer[][] heights) {
         var values = new short[TerrainFrame.COLUMNS];
         for (int i = 0; i < values.length; i++) {
@@ -126,7 +128,8 @@ public class MapBlockAccess implements IBlockAccess {
         var loaded = adjacent((x >> 4) - chunk.xPosition, (z >> 4) - chunk.zPosition);
         if (loaded != null) return loaded.getChunk()
             .getBiomeGenForWorldCoords(x & 15, z & 15, chunk.worldObj.getWorldChunkManager());
-        // Biome color blending can sample across chunk borders before the neighboring chunk arrives, so clamp to the edge.
+        // Biome color blending can sample across chunk borders before the neighboring chunk arrives, so clamp to the
+        // edge.
         int localX = Math.max(0, Math.min(15, x - (chunk.xPosition << 4)));
         int localZ = Math.max(0, Math.min(15, z - (chunk.zPosition << 4)));
         return biome(chunk.surface.biome(index(localX, localZ)));

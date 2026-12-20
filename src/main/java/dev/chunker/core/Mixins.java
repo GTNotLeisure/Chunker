@@ -92,7 +92,8 @@ public enum Mixins implements IMixins {
         var mod = Loader.instance()
             .getIndexedModList()
             .get(Mods.BIOMES_O_PLENTY.getID());
-        // Check the exact JAR name because FML reports version 2.1.0 for multiple Biomes O' Plenty builds with different decorators.
+        // Check the exact JAR name because FML reports version 2.1.0 for multiple Biomes O' Plenty builds with
+        // different decorators.
         return mod != null && "2.1.0".equals(mod.getVersion())
             && mod.getSource() != null
             && mod.getSource()

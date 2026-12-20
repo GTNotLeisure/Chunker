@@ -37,7 +37,8 @@ public class RwgRivers {
         chunkZ = z;
         seed = cell.getSeed();
         simplex = NoiseGeneratorWrapper.useOpenSimplex;
-        // Precompute both independent warp axes on the owning thread so the worker never accesses the world or chunk manager.
+        // Precompute both independent warp axes on the owning thread so the worker never accesses the world or chunk
+        // manager.
         for (int i = 0; i < 16; i++) {
             offsets[i] = warp.noise1((z * 16 + i) / 240f) * 220f;
             offsets[16 + i] = warp.noise1((x * 16 + i) / 240f) * 220f;

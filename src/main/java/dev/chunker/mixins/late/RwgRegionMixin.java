@@ -18,7 +18,8 @@ public abstract class RwgRegionMixin {
     @Unique
     private Object chunker$region;
 
-    // Reuse the boxed Long key across adjacent column lookups, which typically hit the same region in RWG's synchronized FIFO cache.
+    // Reuse the boxed Long key across adjacent column lookups, which typically hit the same region in RWG's
+    // synchronized FIFO cache.
     @Redirect(
         method = "region",
         at = @At(value = "INVOKE", target = "Ljava/lang/Long;valueOf(J)Ljava/lang/Long;"),
@@ -31,7 +32,8 @@ public abstract class RwgRegionMixin {
         return chunker$cell;
     }
 
-    // Reuse the last looked-up region on consecutive hits to the same key; RWG's FIFO map only evicts on new insertions, so this does not change eviction order.
+    // Reuse the last looked-up region on consecutive hits to the same key; RWG's FIFO map only evicts on new
+    // insertions, so this does not change eviction order.
     @Redirect(
         method = "region",
         at = @At(value = "INVOKE", target = "Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;"),

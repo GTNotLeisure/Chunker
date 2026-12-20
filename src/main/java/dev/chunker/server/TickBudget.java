@@ -76,7 +76,8 @@ public class TickBudget {
 
         double tick = policy.tickMillis();
         double target = Math.max(1, tick - policy.reserveMillis());
-        // Penalize a tick spike only when the current tick also exceeds the limit or target, so a stale average does not keep shrinking the allowance.
+        // Penalize a tick spike only when the current tick also exceeds the limit or target, so a stale average does
+        // not keep shrinking the allowance.
         if (duration > policy.msptLimit() || duration > target && average > target) {
             double reduction = Math.max(average - target, (duration - tick) / 4);
             allowance = Math.max(1, allowance - Math.min(4, reduction));

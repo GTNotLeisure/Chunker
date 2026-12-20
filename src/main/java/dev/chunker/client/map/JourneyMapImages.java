@@ -117,7 +117,8 @@ public class JourneyMapImages {
     }
 
     private static BufferedImage read(RegionImageSet live, RegionCoord coord, MapType layer) {
-        // Prefer in-memory pending edits when available; reading unloaded regions from disk avoids allocating permanent textures.
+        // Prefer in-memory pending edits when available; reading unloaded regions from disk avoids allocating permanent
+        // textures.
         if (live != null && live.updatedSince(layer, 0)) return live.getImage(layer);
         var file = RegionImageHandler.getRegionImageFile(coord, layer, false);
         var image = RegionImageHandler.readRegionImage(file, true);
@@ -178,7 +179,8 @@ public class JourneyMapImages {
         entries.remove();
         if (cache.get(key) != images) return;
         if (changed.remove(images)) images.finishChunkUpdates();
-        // Keep regions that are currently displayed or updated by JourneyMap itself under JourneyMap's own cache management.
+        // Keep regions that are currently displayed or updated by JourneyMap itself under JourneyMap's own cache
+        // management.
         if (images.getHolder(day)
             .getTexture()
             .isBound()
@@ -186,7 +188,8 @@ public class JourneyMapImages {
                 .getTexture()
                 .isBound()
             || images.updatedSince(MapType.topo(day.dimension), 0)) return;
-        // Removing the entry triggers JourneyMap's removal listener, which saves dirty images before freeing their textures.
+        // Removing the entry triggers JourneyMap's removal listener, which saves dirty images before freeing their
+        // textures.
         cache.remove(key, images);
     }
 
