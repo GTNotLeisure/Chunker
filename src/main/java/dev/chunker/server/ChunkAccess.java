@@ -2,10 +2,7 @@ package dev.chunker.server;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -19,20 +16,19 @@ import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraft.world.chunk.storage.AnvilChunkLoader;
-import net.minecraft.world.chunk.storage.RegionFileCache;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.event.world.ChunkEvent;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import dev.chunker.Chunker;
 import dev.chunker.area.ChunkPos;
-import dev.chunker.storage.Regions;
 
 public class ChunkAccess {
 
     // Keep at most two 64-wide traversal bands per dimension and generation source.
     private static final int FRONTIER_LIMIT = 128;
     private static final int FRONTIER_IDLE_TICKS = 40;
+    private static final ThreadLocal<WorldServer> LOADING = new ThreadLocal<>();
 
     private final Thread owner = Thread.currentThread();
     private final List<Chunk> borrowed = new ArrayList<>();
@@ -40,7 +36,19 @@ public class ChunkAccess {
     private final Map<Integer, Frontier> manualEdges = new HashMap<>();
     private final Map<Integer, Frontier> automaticEdges = new HashMap<>();
     private final Map<Integer, ChunkPos> interrupted = new HashMap<>();
-    private WorldServer loading;
+    private final AnvilReadAhead reads = new AnvilReadAhead();
+
+    public static boolean generating() {
+        return LOADING.get() != null;
+    }
+
+    public boolean generating(WorldServer world) {
+        return isOwnerThread() && world == LOADING.get();
+    }
+
+    public AnvilReadAhead reads() {
+        return reads;
+    }
 
     private static class Frontier {
 
@@ -93,7 +101,7 @@ public class ChunkAccess {
     }
 
     public boolean observingWorldChanges() {
-        return isOwnerThread() && loading == null;
+        return isOwnerThread() && !generating();
     }
 
     public ChunkPos interruptedAt(int dimension) {
@@ -128,34 +136,7 @@ public class ChunkAccess {
         var provider = world.theChunkProviderServer;
         if (provider.chunkExists(pos.x(), pos.z())) return provider.provideChunk(pos.x(), pos.z());
         if (!(provider.currentChunkLoader instanceof AnvilChunkLoader loader)) return null;
-        var path = Regions.file(regionDirectory(world), pos.x(), pos.z());
-        // RegionFileCache creates absent regions even for reads. Avoid opening them in preview mode.
-        BasicFileAttributes attributes;
-        try {
-            attributes = Files.readAttributes(path, BasicFileAttributes.class);
-        } catch (NoSuchFileException missing) {
-            return null;
-        }
-        if (!attributes.isRegularFile()) throw new IOException("Expected an Anvil region file at " + path);
-        long length = attributes.size();
-        if (length < Regions.HEADER || length % Regions.SECTOR != 0) {
-            // Directory metadata can lag behind a writer. Verify against the open file before rejecting it.
-            try (var channel = Files.newByteChannel(path)) {
-                length = channel.size();
-            }
-            if (length < Regions.HEADER || length % Regions.SECTOR != 0)
-                throw new IOException("Incomplete Anvil region " + path);
-        }
-        Object[] data = loader.loadChunk__Async(world, pos.x(), pos.z());
-        if (data == null) {
-            // Some Anvil implementations return null for both an empty slot and a failed read.
-            if (RegionFileCache.createOrLoadRegionFile(loader.chunkSaveLocation, pos.x(), pos.z())
-                .isChunkSaved(pos.x() & 31, pos.z() & 31)) throw new IOException("Unreadable Anvil chunk at " + pos);
-            return null;
-        }
-        if (!(data[0] instanceof Chunk chunk) || !chunk.isAtLocation(pos.x(), pos.z()))
-            throw new IOException("Misplaced Anvil chunk at " + pos);
-        return chunk;
+        return reads.read(world, pos, loader, true);
     }
 
     public Chunk generate(WorldServer world, ChunkPos pos) {
@@ -180,16 +161,18 @@ public class ChunkAccess {
         if (!canGenerate(world)) throw new IllegalStateException("Saving is disabled");
         // A provider can treat a failed Anvil read as an empty slot. Check the population footprint first.
         try {
-            for (int i = 1; i < 4; i++) {
-                int x = pos.x() + (i & 1), z = pos.z() + (i >>> 1);
-                if (!provider.chunkExists(x, z)) read(world, new ChunkPos(x, z));
+            if (provider.currentChunkLoader instanceof AnvilChunkLoader loader) {
+                for (int i = 1; i < 4; i++) {
+                    int x = pos.x() + (i & 1), z = pos.z() + (i >>> 1);
+                    if (!provider.chunkExists(x, z)) reads.read(world, new ChunkPos(x, z), loader, false);
+                }
             }
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
         boolean previousFalling = BlockFalling.fallInstantly;
         boolean populated = false;
-        loading = world;
+        LOADING.set(world);
         try {
             var target = load(world, pos.x(), pos.z());
             if (!target.isTerrainPopulated) {
@@ -216,7 +199,7 @@ public class ChunkAccess {
         } finally {
             // Some 1.7.10 generators reset this shared flag only on normal return.
             BlockFalling.fallInstantly = previousFalling;
-            loading = null;
+            LOADING.remove();
             releaseBorrowed(manual, populated, pos);
         }
     }
@@ -230,9 +213,15 @@ public class ChunkAccess {
     }
 
     @SubscribeEvent
+    public void invalidateRead(ChunkEvent event) {
+        // ChunkDataEvent.Save is posted before the loader publishes the new version.
+        if (event.world instanceof WorldServer world) reads.invalidate(world, event.getChunk());
+    }
+
+    @SubscribeEvent
     public void onLoad(ChunkEvent.Load event) {
         // Include synchronous loads caused by modded population. Never claim pre-existing or client chunks.
-        if (isOwnerThread() && event.world == loading) borrowed.add(event.getChunk());
+        if (event.world instanceof WorldServer world && generating(world)) borrowed.add(event.getChunk());
     }
 
     @SubscribeEvent
@@ -289,12 +278,14 @@ public class ChunkAccess {
 
     /** The world is already being torn down. Its provider owns the final save and unload. */
     public void unload(int dimension) {
+        reads.unload(dimension);
         anchors.remove(dimension);
         manualEdges.remove(dimension);
         automaticEdges.remove(dimension);
     }
 
     public void release(int dimension) {
+        reads.clear(dimension);
         var edge = manualEdges.remove(dimension);
         if (edge != null) edge.clear();
         var anchor = anchors.remove(dimension);
@@ -302,6 +293,7 @@ public class ChunkAccess {
     }
 
     public void releaseAll() {
+        reads.close();
         releaseAutomatic();
         manualEdges.values()
             .forEach(Frontier::clear);

@@ -28,9 +28,6 @@ import rwg2.util.PoissonPointNoise;
 import rwg2.world.ChunkManagerRealistic;
 import rwg2.world.RwgWorldSavedData;
 
-/**
- * Detached approximation of RWG2 decoration. Actual populations may consume additional random numbers in Forge hooks.
- */
 public class RwgVegetation {
 
     private static final long RAIN_FOREST_SALT = 0x3C6EF372FE94F82BL;
@@ -55,7 +52,32 @@ public class RwgVegetation {
 
     private record GridPoint(int x, int z, int biomeId) {}
 
-    private record Plant(int x, int z, Form form, int shape, RealisticBiomeBase biome) {}
+    private static class Plant {
+
+        private final int x, z;
+        private final Form form;
+        private final int shape;
+        private final RealisticBiomeBase biome;
+        private volatile int anchor = Integer.MIN_VALUE;
+
+        private Plant(int x, int z, Form form, int shape, RealisticBiomeBase biome) {
+            this.x = x;
+            this.z = z;
+            this.form = form;
+            this.shape = shape;
+            this.biome = biome;
+        }
+
+        private int anchor(ChunkManagerRealistic manager) {
+            // Neighboring plots share the root height. Concurrent misses sample the same seed on separate managers.
+            int height = anchor;
+            if (height == Integer.MIN_VALUE) {
+                height = (int) manager.getNoiseAt(x, z);
+                anchor = height;
+            }
+            return height;
+        }
+    }
 
     private record Origin(int x, int z, Plant[] plants) {}
 
@@ -183,11 +205,11 @@ public class RwgVegetation {
 
     public long[] sample(ChunkPos pos, long[] surface, RealisticBiomeBase[] biomeData, ChunkManagerRealistic manager) {
         var plot = new Plot(pos.x() << 4, pos.z() << 4, surface, biomeData, manager);
+        // Live Forge hooks may consume additional random numbers during decoration.
         // Population starts eight blocks into the source chunk. Four origins cover every intersecting crown.
         for (int z = pos.z() - 1; z <= pos.z(); z++) {
             for (int x = pos.x() - 1; x <= pos.x(); x++) {
-                for (var plant : origin(manager, x, z).plants)
-                    plot.grow(plant.x, plant.z, plant.form, plant.shape, plant.biome);
+                for (var plant : origin(manager, x, z).plants) plot.grow(plant);
             }
         }
         return plot.finish();
@@ -412,9 +434,13 @@ public class RwgVegetation {
             return px < x + radius || px > x + 15 - radius || pz < z + radius || pz > z + 15 - radius;
         }
 
-        private void grow(int px, int pz, Form form, int random, RealisticBiomeBase biome) {
+        private void grow(Plant plant) {
+            int px = plant.x, pz = plant.z;
+            var form = plant.form;
             int radius = form.radius;
             if (outside(px, pz, radius)) return;
+            int random = plant.shape;
+            var biome = plant.biome;
             int dx = px - x, dz = pz - z;
             boolean rooted = (dx | dz) >= 0 && dx < 16 && dz < 16;
             int root = dz * 16 + dx;
@@ -443,12 +469,12 @@ public class RwgVegetation {
                 if (base < (mangrove ? 61 : 62)) return;
                 // Border anchors share the coordinate noise unless the local ground would detach the tree.
                 if (!shrub && touchesBorder(px, pz, radius)) {
-                    int anchor = (int) manager.getNoiseAt(px, pz);
+                    int anchor = plant.anchor(manager);
                     if (Math.abs(base - anchor) <= 2) y = anchor;
                 }
             } else {
                 // Ignore isolated crowns projected from an incompatible slope or a distant river bank.
-                y = (int) manager.getNoiseAt(px, pz);
+                y = plant.anchor(manager);
                 int edge = Math.clamp(dz, 0, 15) * 16 + Math.clamp(dx, 0, 15);
                 if (Math.abs(height(edge) - y) > radius + 2) return;
             }
@@ -466,10 +492,11 @@ public class RwgVegetation {
             boolean conifer = form == Form.PINE || form == Form.SPRUCE || form == Form.REDWOOD;
             int top = y + height;
             int depth = conifer ? height * 2 / 3 : broad ? 1 : form == Form.SACRED_OAK ? 18 : radius + 1;
-            for (int oz = -radius; oz <= radius; oz++) {
-                for (int ox = -radius; ox <= radius; ox++) {
+            int firstX = Math.max(-radius, -dx), lastX = Math.min(radius, 15 - dx);
+            int firstZ = Math.max(-radius, -dz), lastZ = Math.min(radius, 15 - dz);
+            for (int oz = firstZ; oz <= lastZ; oz++) {
+                for (int ox = firstX; ox <= lastX; ox++) {
                     int cx = dx + ox, cz = dz + oz;
-                    if ((cx | cz) < 0 || cx > 15 || cz > 15) continue;
                     int distance = ox * ox + oz * oz;
                     int variation = (random ^ ox * 73 ^ oz * 151) & 3;
                     if (distance > radius * radius + (variation == 0 ? -1 : 1)) continue;
@@ -496,10 +523,11 @@ public class RwgVegetation {
 
         private void shrub(int dx, int dz, int y, int random, int material, boolean snowy) {
             // WorldGenShrub builds three successively smaller square layers with random corners.
-            for (int oz = -2; oz <= 2; oz++) {
-                for (int ox = -2; ox <= 2; ox++) {
+            int firstX = Math.max(-2, -dx), lastX = Math.min(2, 15 - dx);
+            int firstZ = Math.max(-2, -dz), lastZ = Math.min(2, 15 - dz);
+            for (int oz = firstZ; oz <= lastZ; oz++) {
+                for (int ox = firstX; ox <= lastX; ox++) {
                     int cx = dx + ox, cz = dz + oz;
-                    if ((cx | cz) < 0 || cx > 15 || cz > 15) continue;
                     int radius = Math.max(Math.abs(ox), Math.abs(oz));
                     int high = y + 3 - radius;
                     if (Math.abs(ox) == Math.abs(oz) && ((random >>> ((oz + 2) * 5 + ox + 2)) & 1) == 0) high--;

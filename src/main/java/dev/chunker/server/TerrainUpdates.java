@@ -32,6 +32,12 @@ public class TerrainUpdates {
     }
 
     @SubscribeEvent
+    public void populating(PopulateChunkEvent.Pre event) {
+        if (event.world instanceof WorldServer world && access.generating(world))
+            terrain.preparePopulation(world, event.chunkX, event.chunkZ);
+    }
+
+    @SubscribeEvent
     public void populated(PopulateChunkEvent.Post event) {
         if (!(event.world instanceof WorldServer world) || !access.isOwnerThread() || !terrain.watching()) return;
         // Population starts eight blocks into the chunk. The same footprint applies to manual and automatic jobs.

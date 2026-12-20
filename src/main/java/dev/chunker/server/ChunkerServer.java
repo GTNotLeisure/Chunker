@@ -3,6 +3,8 @@ package dev.chunker.server;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Set;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.WorldServer;
@@ -30,6 +32,7 @@ public class ChunkerServer implements AutoCloseable {
     private final ServerTerrain terrain;
     private final TerrainUpdates updates;
     private final ChunkerCommand command;
+    private final Set<WorldServer> revisit = new HashSet<>();
     private Settings settings;
     private boolean manualTurn = true;
 
@@ -108,7 +111,10 @@ public class ChunkerServer implements AutoCloseable {
 
     @SubscribeEvent
     public void unload(WorldEvent.Unload event) {
-        if (event.world instanceof WorldServer world) terrain.unload(world);
+        if (event.world instanceof WorldServer world) {
+            revisit.remove(world);
+            terrain.unload(world);
+        }
     }
 
     @SubscribeEvent
@@ -119,14 +125,31 @@ public class ChunkerServer implements AutoCloseable {
         }
         try {
             PanelNetwork.tick(this);
+            access.reads()
+                .tick();
             terrain.tick(server.getConfigurationManager().playerEntityList);
             tasks.maintain(settings.updateSeconds());
             budget.open(settings.msptLimit(), settings.workMillis(), settings.chunksPerTick());
+            if (!budget.available()) return;
+            revisit.clear();
             while (budget.available()) {
                 boolean progressed = manualTurn ? manualStep() || terrain.step() : terrain.step() || manualStep();
                 if (!progressed) break;
                 manualTurn = !manualTurn;
                 budget.used();
+            }
+            // Stage reads for the next tick after this tick's ordered commits have finished.
+            if (budget.canPrefetch()) {
+                terrain.prefetch();
+                for (var world : revisit) {
+                    if (!budget.canPrefetch()) break;
+                    if (!ChunkAccess.canGenerate(world)) continue;
+                    tasks.lookAhead(
+                        world.provider.dimensionId,
+                        settings.chunksPerTick(),
+                        pos -> access.reads()
+                            .request(world, pos));
+                }
             }
         } finally {
             budget.end();
@@ -134,7 +157,7 @@ public class ChunkerServer implements AutoCloseable {
     }
 
     private boolean manualStep() {
-        return tasks.step(ChunkAccess::canGenerate, terrain::manual);
+        return tasks.step(ChunkAccess::canGenerate, (dimension, pos) -> terrain.manual(dimension, pos, revisit::add));
     }
 
     @Override

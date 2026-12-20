@@ -3,12 +3,22 @@ package dev.chunker.core;
 import com.gtnewhorizon.gtnhmixins.builders.IMixins;
 import com.gtnewhorizon.gtnhmixins.builders.MixinBuilder;
 
+import cpw.mods.fml.common.Loader;
 import dev.chunker.integration.Mods;
 
 public enum Mixins implements IMixins {
 
     FLAT_TERRAIN(new MixinBuilder().addCommonMixins("FlatTerrainMixin")
         .setPhase(Phase.EARLY)),
+    RWG_TERRAIN(new MixinBuilder().addCommonMixins("RwgTerrainMixin", "RwgLandformMixin")
+        .addRequiredMod(Mods.RWG2)
+        .setApplyIf(Mixins::supportsRwgTerrain)
+        .setPhase(Phase.LATE)),
+    RWG_VINES(new MixinBuilder().addCommonMixins("RwgRiversMixin", "RwgVinesMixin")
+        .addRequiredMod(Mods.RWG2)
+        .addRequiredMod(Mods.ET_FUTURUM)
+        .setApplyIf(Mixins::supportsRwgTerrain)
+        .setPhase(Phase.LATE)),
     ROXY(new MixinBuilder()
         .addClientMixins(
             "ModernTerrainMixin",
@@ -34,6 +44,17 @@ public enum Mixins implements IMixins {
 
     Mixins(MixinBuilder builder) {
         this.builder = builder;
+    }
+
+    private static boolean supportsRwgTerrain() {
+        var mod = Loader.instance()
+            .getIndexedModList()
+            .get(Mods.RWG2.getID());
+        if (mod == null) return false;
+        return switch (mod.getVersion()) {
+            case "2.0.9", "2.0.10" -> true;
+            default -> false;
+        };
     }
 
     @Override

@@ -69,8 +69,8 @@ public class ChunkerConfig {
         private int msptLimit;
 
         @Config.LangKey("chunker.config.workMillis")
-        @Config.Comment("Soft time budget in milliseconds per tick for starting terrain work.")
-        @Config.DefaultInt(28)
+        @Config.Comment("Maximum adaptive terrain work budget per tick in milliseconds. Reduce this to prioritize normal ticks.")
+        @Config.DefaultInt(36)
         @Config.RangeInt(min = 1, max = 100)
         @Config.Reloadable(Chunker.ID)
         private int workMillis;

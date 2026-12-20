@@ -26,7 +26,6 @@ import rwg2.world.ChunkManagerRealistic;
 public class RwgSurface {
 
     private static final int HEIGHT = 256;
-    private static final int SEA = 62;
 
     private final boolean continents;
     private final Map<Block, Integer> ids;
@@ -46,9 +45,24 @@ public class RwgSurface {
     private static class ColumnManager extends ChunkManagerRealistic {
 
         private final float[] rivers = new float[COLUMNS];
+        private final long[] continentKeys = new long[COLUMNS];
+        private final float[] continentValues = new float[COLUMNS];
 
         private ColumnManager(long seed, boolean continents) {
             super(seed, continents);
+            Arrays.fill(continentKeys, Long.MIN_VALUE);
+        }
+
+        @Override
+        public float getContinentValue(int x, int z) {
+            // Reuse the height pass during river painting. Biome and landmark lookups can share a local slot.
+            int index = (z & 15) * 16 + (x & 15);
+            long key = ChunkPos.key(x, z);
+            if (continentKeys[index] != key) {
+                continentValues[index] = super.getContinentValue(x, z);
+                continentKeys[index] = key;
+            }
+            return continentValues[index];
         }
 
         @Override
@@ -94,13 +108,7 @@ public class RwgSurface {
             if (biomeData[i] == null) biomeData[i] = manager.getBiomeDataAt(x + (i & 15), z + (i >>> 4));
             base[i] = biomeData[i].baseBiome;
             // Heights and blocks are x-major. Biomes and transmitted columns are z-major.
-            int start = i * HEIGHT;
-            int solid = Math.max(0, Math.min(HEIGHT, (int) heights[i] + 1));
-            int wet = Math.max(solid, SEA + 1);
-            tops[transpose(i)] = wet - 1;
-            Arrays.fill(blocks, start, start + solid, Blocks.stone);
-            Arrays.fill(blocks, start + solid, start + wet, Blocks.water);
-            Arrays.fill(blocks, start + wet, start + HEIGHT, Blocks.air);
+            tops[transpose(i)] = RwgColumns.fill(blocks, i, heights[i]);
         }
     }
 

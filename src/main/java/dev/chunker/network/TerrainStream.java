@@ -1,5 +1,6 @@
 package dev.chunker.network;
 
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.concurrent.CompletableFuture;
@@ -12,12 +13,29 @@ import dev.chunker.area.ChunkPos;
 import dev.chunker.config.Settings;
 import dev.chunker.network.Protocol.Request;
 import dev.chunker.terrain.NearbyScan;
+import dev.chunker.terrain.TerrainFrame;
 
 public class TerrainStream {
 
     private static final int RECENT_LIMIT = 8192;
 
-    private record Pending(ChunkPos pos, CompletableFuture<byte[]> encoded, boolean refresh) {}
+    public static class EncodedFrame {
+
+        private final byte[] payload;
+        private final HashCode fingerprint;
+
+        private EncodedFrame(byte[] payload) {
+            this.payload = payload;
+            fingerprint = Hashing.sha256()
+                .hashBytes(payload);
+        }
+
+        public static EncodedFrame encode(TerrainFrame frame) throws IOException {
+            return new EncodedFrame(TerrainCodec.encode(frame));
+        }
+    }
+
+    private record Pending(ChunkPos pos, CompletableFuture<EncodedFrame> encoded, boolean refresh) {}
 
     private final NearbyScan scan = new NearbyScan();
     private final ArrayDeque<Pending> queue = new ArrayDeque<>();
@@ -28,7 +46,6 @@ public class TerrainStream {
     private final int dimension;
     private final boolean includeLoaded;
     private int offset;
-    private HashCode fingerprint;
     private int sent;
     private int acknowledged;
     private int window;
@@ -98,6 +115,10 @@ public class TerrainStream {
     }
 
     public void enqueue(ChunkPos pos, CompletableFuture<byte[]> data) {
+        enqueueEncoded(pos, data.thenApply(bytes -> bytes == null ? null : new EncodedFrame(bytes.clone())));
+    }
+
+    public void enqueueEncoded(ChunkPos pos, CompletableFuture<EncodedFrame> data) {
         boolean refresh = scan.needsRefresh(pos);
         scan.mark(pos);
         queue.addLast(new Pending(pos, data, refresh));
@@ -133,28 +154,24 @@ public class TerrainStream {
             }
             if (!packet.encoded()
                 .isDone()) return;
-            var bytes = packet.encoded()
+            var frame = packet.encoded()
                 .join();
-            if (bytes == null) {
+            if (frame == null) {
                 queue.removeFirst();
                 continue;
             }
-            // A mass save can revisit thousands of identical chunks. Retain a digest, never the payload.
-            if (offset == 0) {
-                fingerprint = Hashing.sha256()
-                    .hashBytes(bytes);
-                if (packet.refresh() && fingerprint.equals(recent.get(packet.pos()))) {
-                    queue.removeFirst();
-                    continue;
-                }
+            if (offset == 0 && packet.refresh() && frame.fingerprint.equals(recent.get(packet.pos()))) {
+                queue.removeFirst();
+                continue;
             }
+            var bytes = frame.payload;
             int length = Math.min(Math.min(Protocol.PART_BYTES, budget - Protocol.HEADER_BYTES), bytes.length - offset);
             send.accept(Protocol.part(session, dimension, sent + 1, bytes, offset, length));
             budget -= length + Protocol.HEADER_BYTES;
             offset += length;
             if (offset == bytes.length) {
                 recent.remove(packet.pos());
-                recent.put(packet.pos(), fingerprint);
+                recent.put(packet.pos(), frame.fingerprint);
                 if (recent.size() > RECENT_LIMIT) recent.pollFirstEntry();
                 inFlight.addLast(packet.pos());
                 sent++;

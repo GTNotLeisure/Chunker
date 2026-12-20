@@ -43,7 +43,18 @@ public class GenerationService implements AutoCloseable {
         thread.setDaemon(true);
         return thread;
     });
+    private List<GenerationTask> schedule = List.of();
     private int turn;
+
+    private void refreshSchedule() {
+        schedule = List.copyOf(jobs.values());
+    }
+
+    public void lookAhead(int dimension, int count, Consumer<ChunkPos> request) {
+        checkThread();
+        var task = jobs.get(dimension);
+        if (task != null) task.lookAhead(count, request);
+    }
 
     public GenerationService(Path world, Path inputs, IntFunction<Path> regions) throws IOException {
         this.store = new TaskStore(world);
@@ -65,6 +76,7 @@ public class GenerationService implements AutoCloseable {
                     true);
                 var task = build(saved);
                 jobs.put(task.dimension(), task);
+                refreshSchedule();
                 emit(task);
             } catch (RuntimeException | IOException error) {
                 LOG.error("Unable to resume {}. Checkpoint preserved.", file, error);
@@ -105,6 +117,7 @@ public class GenerationService implements AutoCloseable {
             throw e;
         }
         jobs.put(task.dimension(), task);
+        refreshSchedule();
         emit(task);
         return true;
     }
@@ -148,6 +161,7 @@ public class GenerationService implements AutoCloseable {
             throw error;
         }
         jobs.remove(dimension);
+        refreshSchedule();
         emit(task);
         return true;
     }
@@ -190,7 +204,7 @@ public class GenerationService implements AutoCloseable {
     public void maintain(int updateSeconds) {
         checkThread();
         if (jobs.isEmpty()) return;
-        for (var task : List.copyOf(jobs.values())) {
+        for (var task : schedule) {
             try {
                 task.saveIfDue();
                 if (task.reportDue(updateSeconds)) emit(task);
@@ -207,7 +221,7 @@ public class GenerationService implements AutoCloseable {
     public boolean step(IntPredicate loaded, BiConsumer<Integer, ChunkPos> generator) {
         checkThread();
         if (jobs.isEmpty()) return false;
-        var batch = List.copyOf(jobs.values());
+        var batch = schedule;
         for (int i = 0; i < batch.size(); i++) {
             if (turn >= batch.size()) turn = 0;
             var task = batch.get(turn++);
@@ -219,6 +233,7 @@ public class GenerationService implements AutoCloseable {
                 if (task.state() == State.COMPLETE) {
                     task.discard();
                     jobs.remove(dim);
+                    refreshSchedule();
                     emit(task);
                 }
                 if (advanced) return true;
@@ -271,6 +286,7 @@ public class GenerationService implements AutoCloseable {
             }
         }
         jobs.clear();
+        refreshSchedule();
         listeners.clear();
         scanner.shutdownNow();
         try {

@@ -27,42 +27,64 @@ public class TerrainCodec {
     private static final int SURFACE = 1;
     private static final int PROVISIONAL = 2;
     private static final ThreadLocal<SectionCodec> SECTIONS_CODEC = ThreadLocal.withInitial(SectionCodec::new);
+    private static final ThreadLocal<Encoder> ENCODER = new ThreadLocal<>();
 
     private TerrainCodec() {}
 
     public static byte[] encode(TerrainFrame frame) throws IOException {
-        var bytes = new ByteArrayOutputStream(4096);
-        var compressor = new Deflater(Deflater.BEST_SPEED);
-        try (var out = new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(bytes, compressor)))) {
-            out.writeInt(
-                frame.pos()
-                    .x());
-            out.writeInt(
-                frame.pos()
-                    .z());
-            for (int id : frame.biomes()) out.writeInt(id);
-            if (frame.surface() != null) {
-                out.writeByte(SURFACE);
-                for (long column : frame.surface()) out.writeLong(column);
-                var details = frame.details();
-                out.writeShort(details == null ? 0 : details.length);
-                if (details != null) for (long span : details) out.writeLong(span);
-            } else {
-                out.writeByte(frame.populated() ? POPULATED : PROVISIONAL);
-                int mask = 0;
-                for (int i = 0; i < SECTIONS; i++) if (frame.sections()[i] != null) mask |= 1 << i;
-                out.writeShort(mask);
-                var codec = SECTIONS_CODEC.get();
-                for (var section : frame.sections()) {
-                    if (section == null) continue;
-                    codec.write(out, section);
+        var encoder = ENCODER.get();
+        if (encoder == null) {
+            encoder = new Encoder();
+            ENCODER.set(encoder);
+        }
+        return encoder.encode(frame);
+    }
+
+    public static void releaseWorker() {
+        var encoder = ENCODER.get();
+        if (encoder != null) encoder.compressor.end();
+        ENCODER.remove();
+        SECTIONS_CODEC.remove();
+    }
+
+    private static class Encoder {
+
+        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream(4096);
+        private final Deflater compressor = new Deflater(Deflater.BEST_SPEED);
+
+        private byte[] encode(TerrainFrame frame) throws IOException {
+            bytes.reset();
+            compressor.reset();
+            try (
+                var out = new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(bytes, compressor)))) {
+                out.writeInt(
+                    frame.pos()
+                        .x());
+                out.writeInt(
+                    frame.pos()
+                        .z());
+                for (int id : frame.biomes()) out.writeInt(id);
+                if (frame.surface() != null) {
+                    out.writeByte(SURFACE);
+                    for (long column : frame.surface()) out.writeLong(column);
+                    var details = frame.details();
+                    out.writeShort(details == null ? 0 : details.length);
+                    if (details != null) for (long span : details) out.writeLong(span);
+                } else {
+                    out.writeByte(frame.populated() ? POPULATED : PROVISIONAL);
+                    int mask = 0;
+                    for (int i = 0; i < SECTIONS; i++) if (frame.sections()[i] != null) mask |= 1 << i;
+                    out.writeShort(mask);
+                    var codec = SECTIONS_CODEC.get();
+                    for (var section : frame.sections()) {
+                        if (section == null) continue;
+                        codec.write(out, section);
+                    }
                 }
             }
-        } finally {
-            compressor.end();
+            if (bytes.size() > MAX_BYTES) throw new IOException("Terrain frame too large");
+            return bytes.toByteArray();
         }
-        if (bytes.size() > MAX_BYTES) throw new IOException("Terrain frame too large");
-        return bytes.toByteArray();
     }
 
     public static TerrainFrame decode(int dimension, byte[] payload) throws IOException {

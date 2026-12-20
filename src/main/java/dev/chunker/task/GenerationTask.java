@@ -129,6 +129,26 @@ public class GenerationTask implements AutoCloseable {
         nextAllowed = System.nanoTime();
     }
 
+    public void lookAhead(int count, Consumer<ChunkPos> request) {
+        if (state != State.RUNNING || selection.limit() > 0 && selection.limit() < 20) return;
+        long end = Math.min(traversal.size(), next + count);
+        for (long index = next; index < end; index++) {
+            ChunkPos pos;
+            try {
+                pos = traversal.at(index);
+            } catch (IOException unavailable) {
+                // Only the ordered step may fail the task or move the checkpoint.
+                return;
+            }
+            if (selected(pos)) request.accept(pos);
+        }
+    }
+
+    private boolean selected(ChunkPos pos) {
+        return pos.valid() && (selection.pattern()
+            .startsWith("csv:") || area.contains(pos.x(), pos.z()));
+    }
+
     /** Advance only after successful population. Bound geometry skips to keep scheduling fair. */
     public boolean step(Consumer<ChunkPos> generator) throws IOException, ExecutionException, InterruptedException {
         if (state == State.PREPARING && !prepare()) return false;
@@ -137,8 +157,7 @@ public class GenerationTask implements AutoCloseable {
         long previous = next;
         for (int skipped = 0; skipped < 256 && next < traversal.size(); skipped++) {
             var pos = traversal.at(next);
-            if (!pos.valid() || (!selection.pattern()
-                .startsWith("csv:") && !area.contains(pos.x(), pos.z()))) {
+            if (!selected(pos)) {
                 next++;
                 continue;
             }

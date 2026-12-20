@@ -4,6 +4,7 @@ import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import dev.chunker.area.ChunkPos;
@@ -139,6 +140,20 @@ public class NearbyScan {
 
     public boolean contains(ChunkPos pos) {
         return pos.distanceSquared(x, z) <= (long) radius * radius;
+    }
+
+    public void upcoming(int through, int limit, Consumer<ChunkPos> request) {
+        if (changes.isEmpty()) return;
+        for (var entry : changes.entrySet()) {
+            if (limit-- <= 0) return;
+            var revision = entry.getValue();
+            if (through - revision.readyAt() < 0) {
+                if (revision.delayed()) continue;
+                return;
+            }
+            var pos = entry.getKey();
+            if (contains(pos) && seen(pos)) request.accept(pos);
+        }
     }
 
     public ChunkPos next(int tick, Predicate<ChunkPos> watched) {

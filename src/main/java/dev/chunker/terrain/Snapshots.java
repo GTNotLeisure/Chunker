@@ -56,11 +56,12 @@ public class Snapshots {
         }
         long[][] sections = new long[SECTIONS][];
         var storage = chunk.getBlockStorageArray();
+        var ids = EXTENDED_ID == null ? null : new SectionIds();
         for (int sy = 0; sy < SECTIONS; sy++) {
             var source = storage[sy];
             if (source == null) continue;
             boolean hasSky = !chunk.worldObj.provider.hasNoSky && source.getSkylightArray() != null;
-            sections[sy] = source.isEmpty() ? lighting(source, hasSky) : blocks(source, hasSky);
+            sections[sy] = source.isEmpty() ? lighting(source, hasSky) : blocks(source, hasSky, ids);
         }
         return new TerrainFrame(
             chunk.worldObj.provider.dimensionId,
@@ -72,25 +73,45 @@ public class Snapshots {
             chunk.isTerrainPopulated);
     }
 
-    private static long[] blocks(ExtendedBlockStorage source, boolean hasSky) {
-        boolean extended = EXTENDED_ID != null && source.getClass() == ExtendedBlockStorage.class;
+    // Registry aliases and missing IDs must be resolved against the current snapshot.
+    private static class SectionIds {
+
+        private final int[] keys = new int[64];
+        private final int[] values = new int[keys.length];
+
+        private int resolve(int raw) {
+            int slot = raw & (keys.length - 1);
+            if (keys[slot] != raw + 1) {
+                values[slot] = blockId(Block.getBlockById(raw));
+                keys[slot] = raw + 1;
+            }
+            return values[slot];
+        }
+    }
+
+    private static int blockId(Block block) {
+        return block == null || block == Blocks.air ? 0 : Block.getIdFromBlock(block);
+    }
+
+    private static long[] blocks(ExtendedBlockStorage source, boolean hasSky, SectionIds ids) {
+        boolean extended = ids != null && source.getClass() == ExtendedBlockStorage.class;
         var cells = new long[CELLS];
         Block previous = null;
         int previousRaw = -1, id = 0;
         for (int n = 0; n < CELLS; n++) {
             int x = n & 15, z = (n >>> 4) & 15, y = n >>> 8;
-            Block block = previous;
             if (extended) {
-                // Resolve each run once so missing IDs and aliases still follow the live registry.
                 int raw = extendedId(source, x, y, z);
                 if (raw != previousRaw) {
                     previousRaw = raw;
-                    block = Block.getBlockById(raw);
+                    id = ids.resolve(raw);
                 }
-            } else block = source.getBlockByExtId(x, y, z);
-            if (block != previous) {
-                id = block == null || block == Blocks.air ? 0 : Block.getIdFromBlock(block);
-                previous = block;
+            } else {
+                var block = source.getBlockByExtId(x, y, z);
+                if (block != previous) {
+                    id = blockId(block);
+                    previous = block;
+                }
             }
             long state = id <= 0 ? 0 : TerrainFrame.state(id, source.getExtBlockMetadata(x, y, z));
             cells[n] = voxel(source, hasSky, state, x, y, z);

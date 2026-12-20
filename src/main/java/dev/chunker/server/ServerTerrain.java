@@ -3,14 +3,17 @@ package dev.chunker.server;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -28,6 +31,8 @@ import dev.chunker.network.Protocol;
 import dev.chunker.network.TerrainCodec;
 import dev.chunker.network.TerrainNetwork;
 import dev.chunker.network.TerrainStream;
+import dev.chunker.network.TerrainStream.EncodedFrame;
+import dev.chunker.terrain.PopulationPreparation;
 import dev.chunker.terrain.PreviewSource;
 import dev.chunker.terrain.PreviewSources;
 import dev.chunker.terrain.Snapshots;
@@ -49,6 +54,7 @@ public class ServerTerrain implements AutoCloseable {
     private final PreviewSources sources;
     private final Map<NetworkManager, TerrainStream> streams = new IdentityHashMap<>();
     private final Map<WorldServer, PreviewSource> samplers = new IdentityHashMap<>();
+    private final Set<Class<?>> failedPreparations = new HashSet<>();
     private final List<Viewer> viewers = new ArrayList<>();
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(
         WORKERS,
@@ -57,7 +63,13 @@ public class ServerTerrain implements AutoCloseable {
         TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(Protocol.MAX_WINDOW),
         r -> {
-            var thread = new Thread(r, "Chunker terrain worker");
+            var thread = new Thread(() -> {
+                try {
+                    r.run();
+                } finally {
+                    TerrainCodec.releaseWorker();
+                }
+            }, "Chunker terrain worker");
             thread.setDaemon(true);
             thread.setPriority(Thread.NORM_PRIORITY - 1);
             return thread;
@@ -162,6 +174,41 @@ public class ServerTerrain implements AutoCloseable {
         access.maintain(this::watchingDimension);
     }
 
+    public void preparePopulation(WorldServer world, int chunkX, int chunkZ) {
+        // Optional pure work has lower priority than frames waiting for delivery.
+        if (!workers.getQueue()
+            .isEmpty() || !(world.getWorldChunkManager() instanceof PopulationPreparation source)
+            || failedPreparations.contains(source.getClass())) return;
+        try {
+            source.preparePopulation(chunkX, chunkZ, workers);
+        } catch (RuntimeException | LinkageError error) {
+            failedPreparations.add(source.getClass());
+            LOG.warn(
+                "Disabling optional population preparation for {}",
+                source.getClass()
+                    .getName(),
+                error);
+        }
+    }
+
+    public void prefetch() {
+        if (settings.mode() != Mode.REAL) return;
+        for (var viewer : viewers) {
+            var stream = viewer.stream();
+            var world = viewer.player()
+                .getServerForPlayer();
+            if (!stream.accepts(settings.queueSize()) || !ChunkAccess.canGenerate(world)) continue;
+            stream.scan()
+                .upcoming(
+                    tick + 1,
+                    Math.min(16, settings.chunksPerTick()),
+                    pos -> {
+                        if (!viewer.watches(pos)) access.reads()
+                            .request(world, pos);
+                    });
+        }
+    }
+
     private boolean watchingDimension(int dimension) {
         for (var viewer : viewers) if (viewer.stream()
             .dimension() == dimension) return true;
@@ -192,13 +239,20 @@ public class ServerTerrain implements AutoCloseable {
     }
 
     public void manual(int dimension, ChunkPos pos) {
+        manual(dimension, pos, ignored -> {});
+    }
+
+    /** Only disk hits justify speculating on the next band of a manual traversal. */
+    public void manual(int dimension, ChunkPos pos, Consumer<WorldServer> diskHit) {
         var interrupted = access.interruptedAt(dimension);
         if (interrupted != null) throw new IllegalStateException("Previous generation failed near " + interrupted);
         Chunk chunk;
         try {
-            var existing = access.read(ChunkAccess.loadWorld(dimension), pos);
+            var world = ChunkAccess.loadWorld(dimension);
+            var existing = access.read(world, pos);
             if (existing != null && existing.isTerrainPopulated) {
                 chunk = existing;
+                if (!chunk.isChunkLoaded) diskHit.accept(world);
                 stored++;
             } else {
                 chunk = access.manual(dimension, pos);
@@ -289,7 +343,7 @@ public class ServerTerrain implements AutoCloseable {
         distribute(dimension, pos, () -> encode(Snapshots.capture(snapshot)));
     }
 
-    private CompletableFuture<byte[]> sample(WorldServer world, int dimension, ChunkPos pos) {
+    private CompletableFuture<EncodedFrame> sample(WorldServer world, int dimension, ChunkPos pos) {
         var source = samplers.computeIfAbsent(world, current -> sources.create(current, WORKERS));
         if (source instanceof PreviewSource.Detached detached)
             return submit(() -> detached.sample(dimension, pos), true);
@@ -297,16 +351,16 @@ public class ServerTerrain implements AutoCloseable {
         return frame == null ? null : submit(() -> frame, true);
     }
 
-    private CompletableFuture<byte[]> encode(TerrainFrame frame) {
+    private CompletableFuture<EncodedFrame> encode(TerrainFrame frame) {
         return submit(() -> frame, false);
     }
 
-    private CompletableFuture<byte[]> submit(Supplier<TerrainFrame> producer, boolean preview) {
+    private CompletableFuture<EncodedFrame> submit(Supplier<TerrainFrame> producer, boolean preview) {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 var frame = producer.get();
                 if (frame == null) return null;
-                var encoded = TerrainCodec.encode(frame);
+                var encoded = EncodedFrame.encode(frame);
                 if (preview) previews.incrementAndGet();
                 return encoded;
             } catch (IOException | RuntimeException | LinkageError error) {
@@ -318,8 +372,8 @@ public class ServerTerrain implements AutoCloseable {
     }
 
     /** All matching receivers reuse one encoded frame in the order scheduled on the server thread. */
-    private void distribute(int dim, ChunkPos pos, Supplier<CompletableFuture<byte[]>> producer) {
-        CompletableFuture<byte[]> encoded = null;
+    private void distribute(int dim, ChunkPos pos, Supplier<CompletableFuture<EncodedFrame>> producer) {
+        CompletableFuture<EncodedFrame> encoded = null;
         for (var viewer : viewers) {
             var stream = viewer.stream();
             var scan = stream.scan();
@@ -331,7 +385,7 @@ public class ServerTerrain implements AutoCloseable {
                 continue;
             }
             if (encoded == null) encoded = producer.get();
-            stream.enqueue(pos, encoded);
+            stream.enqueueEncoded(pos, encoded);
         }
     }
 

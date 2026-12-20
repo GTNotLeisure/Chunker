@@ -13,6 +13,7 @@ public enum Mods implements IMod, ITargetMod {
     ANGELICA("angelica"),
     NEB("neb"),
     RWG2("rwg2"),
+    ET_FUTURUM("etfuturum"),
     ENDLESS_IDS("endlessids");
 
     private final String modid;
