@@ -38,7 +38,10 @@ public record Selection(int dimension, String shape, double centerX, double cent
         return new Selection(dimension, shape, centerX, centerZ, x, z, pattern, limit);
     }
 
-    /** Match Chunky's radius editor without changing the geometry of persisted selections. */
+    /**
+     * Updates both radii and switches between square/rectangle or circle/ellipse when the values
+     * differ, matching Chunky's radius editor without altering saved selection geometry.
+     */
     public Selection withRadii(double x, double z) {
         String adjusted = switch (shape) {
             case "square", "rectangle" -> x == z ? "square" : "rectangle";

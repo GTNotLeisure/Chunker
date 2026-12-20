@@ -22,7 +22,7 @@ public abstract class RenderSectionMixin implements NearTerrain.Section {
             chunker$lastVisible = 0;
             return false;
         }
-        // A newly uploaded mesh can miss the current draw list. Keep the LOD through its first visible frame.
+        // Wait until a section has been visible for two consecutive frames before hiding the LOD, since newly uploaded meshes can miss the first draw list.
         boolean stable = chunker$lastVisible != 0 && chunker$lastVisible == frame - 1;
         chunker$lastVisible = frame;
         return stable;

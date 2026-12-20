@@ -9,7 +9,7 @@ import java.nio.file.StandardOpenOption;
 
 public class WorldLock implements AutoCloseable {
 
-    // Keep the exclusive byte beyond EOF so Windows backup readers can copy the empty file.
+    // Lock a single byte far past EOF so backup tools on Windows can still read the empty lock file without contention.
     private static final long LOCK_OFFSET = 1L << 32;
 
     private final Path world;

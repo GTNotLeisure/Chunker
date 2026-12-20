@@ -74,15 +74,15 @@ public class NearbyScan {
     private long resume(int newX, int newZ, int newRadius) {
         int dx = Math.abs(newX - x), dz = Math.abs(newZ - z);
         if (origin(newX) == origin(x) && origin(newZ) == origin(z)) {
-            // The traversal order is unchanged inside a preview tile. Only the circle's edge can expose new work.
+            // Moving within the same preview tile keeps the tile traversal order unchanged; only chunks near the circle's edge can become newly visible.
             int margin = radius - newRadius;
             if (margin >= 0 && dx * dx + dz * dz <= margin * margin) return cursor;
             int inner = (int) (radius / Math.sqrt(2)) - reach();
             return inner < 0 ? 0 : Math.min(cursor, square(inner / tile));
         }
         if (cursor < tile * tile) return 0;
-        // Only skip whole tile rings contained in both the completed square and the old circle.
-        // A preview tile starts on a multiple of four. The player can occupy any of its corners.
+        // Skip only complete tile rings that lie inside both the previously completed square and the old scan circle.
+        // Because preview tiles are aligned to multiples of four, the player may stand at any corner of their tile.
         int rings = ((int) Math.sqrt(cursor / (tile * tile)) - 1) / 2;
         int completed = rings * tile + tile - 1 - reach();
         int overlap = (int) Math.floor((radius - Math.hypot(dx, dz)) / Math.sqrt(2));
@@ -94,10 +94,12 @@ public class NearbyScan {
         return tile == PREVIEW_TILE ? tile - 1 : tile / 2;
     }
 
-    /** Inspect the next target without consuming priority entries, refreshes or traversal progress. */
+    /**
+     * Returns the next chunk to scan without consuming priority entries, refresh requests, or traversal progress.
+     */
     public ChunkPos peekTarget() {
         for (var pos : priority) if (pos.valid() && contains(pos) && !seen(pos)) return pos;
-        // Keep speculation bounded to the current tile. Only next() can skip covered tiles.
+        // Limit look-ahead to the current tile; only next() advances past already-covered tiles.
         return cursor < total ? candidate(false) : null;
     }
 
@@ -112,13 +114,13 @@ public class NearbyScan {
         int from = left + offset % tile;
         long regionKey = Long.MIN_VALUE;
         BitSet bits = null;
-        // Going east then south reuses the neighboring chunks required for 1.7.10 population.
+        // Scanning east then south reuses adjacent chunks needed for 1.7.10 terrain population.
         for (int row = top + offset / tile; row <= bottom; row++, from = left) {
             int dz = Math.abs(row - z);
             if (dz > radius || row < -ChunkPos.LIMIT) continue;
             int first = Math.max(Math.max(from, -ChunkPos.LIMIT), x - rowReach[dz]);
             int last = Math.min(right, x + rowReach[dz]);
-            // Real tiles follow the player and can straddle two Anvil regions on either axis.
+            // Real-chunk tiles are centered on the player and may cross Anvil region boundaries on either axis.
             while (first <= last) {
                 long key = region(first, row);
                 if (key != regionKey) {
@@ -140,7 +142,7 @@ public class NearbyScan {
     }
 
     private int origin(int coordinate) {
-        // Keep all 16 chunks of a preview leaf adjacent even at negative coordinates.
+        // Align preview tiles to 4-chunk boundaries (using floor masking) so all 16 chunks stay grouped even at negative coordinates.
         return tile == PREVIEW_TILE ? coordinate & -PREVIEW_TILE : coordinate - tile / 2;
     }
 
@@ -170,12 +172,12 @@ public class NearbyScan {
                 var entry = iterator.next();
                 var revision = entry.getValue();
                 if (tick - revision.readyAt() < 0) {
-                    // A late save must not hold up the normal refresh queue behind it.
+                    // Skip delayed retries that are not ready yet so they do not block normal refresh entries queued behind them.
                     if (revision.delayed()) continue;
                     break;
                 }
                 var pos = entry.getKey();
-                // Keep the entry until a fresh frame is queued, including one shared with another player.
+                // Keep the refresh entry until a new terrain frame is actually queued, including when shared with another player.
                 if (contains(pos) && seen(pos) && !watched.test(pos)) return pos;
                 iterator.remove();
                 if (revision.initial() && !contains(pos)) forget(pos);
@@ -196,13 +198,18 @@ public class NearbyScan {
         return null;
     }
 
-    /** Coalesce nearby population callbacks without turning unsampled neighbors into generation requests. */
+    /**
+     * Marks an already-scanned chunk as needing a refresh after nearby population activity.
+     * Unseen chunks are ignored so population callbacks do not trigger extra generation requests.
+     */
     public void changed(ChunkPos pos, int readyAt) {
         if (changes.size() < CHANGE_LIMIT && contains(pos) && seen(pos))
             changes.putIfAbsent(pos, new Revision(readyAt, false, 0));
     }
 
-    /** Reserve a fresh target until its neighbors have had a chance to decorate it. */
+    /**
+     * Reserves a newly generated chunk and delays its initial read until neighboring chunks have had a chance to populate it.
+     */
     public boolean defer(ChunkPos pos, int readyAt) {
         if (changes.size() >= CHANGE_LIMIT || !contains(pos) || seen(pos)) return false;
         mark(pos);
@@ -210,7 +217,10 @@ public class NearbyScan {
         return true;
     }
 
-    /** Return true when the caller should report the failure. A deferred initial read never repeats generation. */
+    /**
+     * Records a failed terrain read and returns true when the caller should log the failure.
+     * Deferred initial reads retry with backoff instead of triggering chunk generation again.
+     */
     public boolean readFailed(ChunkPos pos, int readyAt) {
         var revision = changes.get(pos);
         if (revision == null || !revision.initial()) {
@@ -219,7 +229,7 @@ public class NearbyScan {
         }
         int retries = Math.min(MAX_READ_RETRIES + 1, revision.retries() + 1);
         boolean delayed = retries > MAX_READ_RETRIES;
-        // Keep one entry per coordinate in the bounded queue. After the fast retries report once, then back off.
+        // Re-insert the coordinate at the tail of the bounded queue; after exhausting fast retries, report once and switch to a longer backoff.
         changes.remove(pos);
         changes.put(pos, new Revision(delayed ? readyAt + READ_BACKOFF : readyAt, true, retries));
         return delayed && !revision.delayed();

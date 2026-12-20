@@ -33,7 +33,7 @@ public abstract class OreVeinMixin {
     @Unique
     private static final float[][] chunker$profiles = new float[65][];
 
-    // Keep the native endpoints and their random draws. A changed local layout disables this path.
+    // Inject after vanilla computes the vein endpoints and random rolls; CAPTURE_FAILSOFT disables this fast path if another mod alters the local variables.
     @Inject(
         method = "generate",
         slice = @Slice(
@@ -52,7 +52,7 @@ public abstract class OreVeinMixin {
             || !getClass().equals(WorldGenMinable.class)) return;
 
         var profile = chunker$profile(size);
-        // Diameter is at most size / 8 + 1. Keep scratch local so nested block callbacks cannot reuse it.
+        // The sphere diameter is at most size / 8 + 1; keep the scratch array local so nested block callbacks cannot clobber it.
         int stride = size / 8 + 3;
         var distances = new double[2 * stride];
         for (int step = 0; step <= size; step++) {
@@ -67,10 +67,10 @@ public abstract class OreVeinMixin {
             for (int py = firstY; py <= lastY; py++) distances[py - firstY] = chunker$distance(py, cy, radius);
             for (int pz = firstZ; pz <= lastZ; pz++) distances[stride + pz - firstZ] = chunker$distance(pz, cz, radius);
 
-            // The voxel containing the center is closest along Z. Reject a row only if that voxel also fails.
+            // The voxel containing the sphere center has the minimum Z distance; skip the entire Z row only if even that voxel is outside the sphere.
             double nearestZ = distances[stride + (int) Math.floor(cz) - firstZ];
 
-            // Preserve the original X/Y/Z order, including repeated visits to overlapping spheres.
+            // Iterate in vanilla's X/Y/Z order, including revisiting blocks where consecutive spheres overlap.
             for (int px = firstX; px <= lastX; px++) {
                 double dx = chunker$distance(px, cx, radius);
                 for (int py = firstY; py <= lastY; py++) {
@@ -88,7 +88,7 @@ public abstract class OreVeinMixin {
         callback.setReturnValue(true);
     }
 
-    // Integer voxel centers are offset by half a block. Include both endpoints and let the native test break ties.
+    // Voxel centers are offset by 0.5 blocks; include both boundary voxels and let the exact distance check break ties.
     @Unique
     private static int chunker$first(double center, double radius) {
         return (int) Math.ceil(center - radius - 0.5);

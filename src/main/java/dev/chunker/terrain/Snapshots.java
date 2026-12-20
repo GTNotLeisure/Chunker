@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
 import net.minecraft.init.Blocks;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraft.world.chunk.Chunk;
@@ -26,6 +27,7 @@ import gnu.trove.set.hash.TIntHashSet;
 public class Snapshots {
 
     private static final MethodHandle EXTENDED_ID = findExtendedId();
+    private static final MethodHandle EXTENDED_BIOMES = findExtendedBiomes();
 
     private static final byte[] DARK = new byte[CELLS / 2];
     private static final byte[] SKY = new byte[CELLS / 2];
@@ -36,7 +38,7 @@ public class Snapshots {
 
     private Snapshots() {}
 
-    // EndlessIDs exposes the complete 24-bit ID and forbids vanilla block-array access.
+    // EndlessIDs exposes full 24-bit block IDs through eid$getID and disallows direct vanilla block-array access.
     private static MethodHandle findExtendedId() {
         try {
             var signature = MethodType.methodType(int.class, int.class, int.class, int.class);
@@ -61,7 +63,94 @@ public class Snapshots {
         return capture(chunk, null);
     }
 
-    // Only the private, unregistered chunk produced by a stage-one Anvil read may be scanned off thread.
+    private static MethodHandle findExtendedBiomes() {
+        try {
+            return MethodHandles.publicLookup()
+                .findVirtual(Chunk.class, "getBiomeShortArray", MethodType.methodType(short[].class));
+        } catch (ReflectiveOperationException | SecurityException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
+    private static short[] extendedBiomes(Chunk chunk) {
+        try {
+            return (short[]) EXTENDED_BIOMES.invokeExact(chunk);
+        } catch (RuntimeException | Error error) {
+            throw error;
+        } catch (Throwable error) {
+            throw new IllegalStateException("Could not read extended biomes", error);
+        }
+    }
+
+    /**
+     * Captures a surface map from a chunk without triggering biome generation for missing columns.
+     * Safe to call on detached Anvil chunks from reader threads or on loaded chunks on the server thread.
+     */
+    public static MapSurface map(Chunk chunk) {
+        return map(chunk, null);
+    }
+
+    /**
+     * Captures a surface map into an optional reusable buffer.
+     * The caller must retain exclusive ownership of {@code reuse} until the returned surface is no longer needed.
+     */
+    public static MapSurface map(Chunk chunk, MapSurface reuse) {
+        var surface = reuse == null ? new MapSurface() : reuse;
+        if (reuse != null) {
+            for (var layer : surface.layers()) {
+                if (layer == null) break;
+                Arrays.fill(layer, 0);
+            }
+        }
+        int depth = 1;
+        var extended = EXTENDED_BIOMES == null ? null : extendedBiomes(chunk);
+        var vanilla = extended == null ? chunk.getBiomeArray() : null;
+        var storage = chunk.getBlockStorageArray();
+        int top = storage.length - 1;
+        while (top >= 0 && (storage[top] == null || storage[top].isEmpty())) top--;
+        for (int i = 0; i < COLUMNS; i++) {
+            int x = i & 15, z = i >> 4;
+            surface.biomes()[i] = extended == null ? (short) (vanilla[i] & 255) : extended[i];
+            long previous = 0;
+            int layer = -1, high = 0, low = 0, light = 0;
+            for (int y = (top << 4) + 15; y >= 0; y--) {
+                var section = storage[y >> 4];
+                if (section == null) {
+                    y &= ~15;
+                    continue;
+                }
+                int id = EXTENDED_ID == null ? blockId(section.getBlockByExtId(x, y & 15, z))
+                    : extendedId(section, x, y & 15, z);
+                if (id <= 0) continue;
+                long state = TerrainFrame.state(id, section.getExtBlockMetadata(x, y & 15, z));
+                var above = y == 255 ? null : storage[(y + 1) >> 4];
+                int brightness = above == null ? 0 : above.getExtBlocklightValue(x, (y + 1) & 15, z);
+                if (previous != state || low != y + 1 || light != brightness) {
+                    if (layer + 1 == MapSurface.MAX_LAYERS) break;
+                    layer++;
+                    high = y;
+                    previous = state;
+                    light = brightness;
+                }
+                low = y;
+                surface.set(i, layer, state, high, low, light);
+                var block = Block.getBlockById(id);
+                if (block == null) break;
+                var material = block.getMaterial();
+                // Some modded grass blocks are opaque but treated as foliage; continue down to the underlying dirt so plant-free maps still see the soil.
+                if (material == Material.grass && block != Blocks.grass
+                    && y > 0
+                    && chunk.getBlock(x, y - 1, z) == Blocks.dirt) continue;
+                if (material == Material.lava || material.isOpaque() && material != Material.leaves) break;
+            }
+            depth = Math.max(depth, layer + 1);
+        }
+        // Clear unused lower layers in the reused buffer so leftover water or foliage from a previous chunk does not affect the fingerprint or encoded size.
+        if (reuse != null) Arrays.fill(surface.layers(), depth, MapSurface.MAX_LAYERS, null);
+        return surface;
+    }
+
+    // Holds off-thread section data scanned from a private, unloaded chunk created during stage-one Anvil loading.
     private static class Staged {
 
         private final TIntHashSet ids = new TIntHashSet();
@@ -88,7 +177,7 @@ public class Snapshots {
             if (source.getClass() != ExtendedBlockStorage.class) return null;
             staged.sections[sy] = section(source, sky, ids);
         }
-        // Bind the scan to its source. Only the server may resolve biome and registry entries.
+        // Return a supplier bound to the source chunk so biomes and block registry entries are resolved later on the server thread.
         return () -> capture(chunk, staged);
     }
 
@@ -101,7 +190,7 @@ public class Snapshots {
         }
         boolean sky = !chunk.worldObj.provider.hasNoSky;
         long[][] sections;
-        // Resolve aliases and missing IDs on the server. Unusual registries keep the normal capture path.
+        // Reuse the staged sections only if sky settings match and every raw block ID is canonical; otherwise fall back to normal server-thread capture.
         if (staged != null && staged.sky == sky && staged.ids.forEach(staged::canonical)) {
             sections = staged.sections;
         } else {
@@ -127,7 +216,7 @@ public class Snapshots {
         return source.isEmpty() ? lighting(source, hasSky) : blocks(source, hasSky, ids);
     }
 
-    // Registry aliases and missing IDs must be resolved against the current snapshot.
+    // Small direct-mapped cache for resolving raw block IDs (including aliases and missing IDs) or recording them during off-thread staging.
     private static class SectionIds {
 
         private final int[] keys = new int[64];
@@ -187,9 +276,9 @@ public class Snapshots {
         return light != null && light.getClass() == NibbleArray.class && Arrays.equals(light.data, expected);
     }
 
-    // Air may carry torch light or shadows. Allocate only when a cell differs from the implicit empty layer.
+    // Empty air sections can still carry block light or skylight shadows; allocate an array only if any cell differs from uniform default lighting.
     private static long[] lighting(ExtendedBlockStorage source, boolean hasSky) {
-        // The normal empty layer needs no per-voxel queries. Custom storage retains its own getters.
+        // Standard ExtendedBlockStorage with default dark blocklight and full skylight needs no per-voxel scan; custom subclasses still use their getters.
         if (source.getClass() == ExtendedBlockStorage.class && uniform(source.getBlocklightArray(), DARK)
             && (!hasSky || uniform(source.getSkylightArray(), SKY))) return null;
         long uniform = TerrainFrame.voxel(0, hasSky ? 15 : 0, 0);
@@ -211,7 +300,10 @@ public class Snapshots {
             .voxel(state, hasSky ? source.getExtSkylightValue(x, y, z) : 0, source.getExtBlocklightValue(x, y, z));
     }
 
-    /** Snapshot by identity on the server thread so detached samplers never query the live registry. */
+    /**
+     * Builds an immutable identity map of blocks to their numeric IDs on the server thread
+     * so detached samplers do not have to query the live block registry.
+     */
     public static Map<Block, Integer> blockIds() {
         var ids = new IdentityHashMap<Block, Integer>();
         for (Object value : Block.blockRegistry) {

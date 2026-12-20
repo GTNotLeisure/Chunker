@@ -39,7 +39,7 @@ public class PanelController extends CommandBase {
     }
 
     public static void open() {
-        // GuiChat closes itself after dispatching a client command. Open on the next client tick.
+        // Defer opening until the next client tick because GuiChat closes itself after running a client command.
         instance.requested = true;
     }
 

@@ -4,6 +4,6 @@ import java.util.concurrent.Executor;
 
 public interface TerrainPreparation {
 
-    // The caller may load a different chunk first. Never wait for speculative samples.
+    // Start speculative terrain preparation asynchronously; callers may load another chunk first and must never block waiting on this work.
     void prepareTerrain(int chunkX, int chunkZ, Executor executor);
 }

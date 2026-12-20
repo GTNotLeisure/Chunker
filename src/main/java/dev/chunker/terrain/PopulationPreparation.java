@@ -4,6 +4,6 @@ import java.util.concurrent.Executor;
 
 public interface PopulationPreparation {
 
-    // Only submit detached inputs. Population must continue even if no result is ready.
+    // Submit only thread-safe, detached work; chunk population must still succeed even if the background preparation has not finished.
     void preparePopulation(int chunkX, int chunkZ, Executor executor);
 }

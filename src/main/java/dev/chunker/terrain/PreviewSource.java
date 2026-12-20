@@ -9,17 +9,23 @@ public interface PreviewSource {
 
     TerrainFrame sample(int dimension, ChunkPos pos);
 
-    /** Checked on the owner thread before reusing a sampler across ticks. */
+    /**
+     * Checked on the owner thread before reusing this sampler across ticks.
+     */
     default boolean valid(WorldServer world) {
         return true;
     }
 
-    /** Opt in only for independent samplers safe to invoke concurrently without world or registry access. */
+    /**
+     * Marker for independent samplers that are safe to invoke concurrently without accessing the world or live registries.
+     */
     @FunctionalInterface
     interface Detached extends PreviewSource {
     }
 
-    /** Identical positions can share an encoded frame until this source is invalidated. */
+    /**
+     * Marker indicating that identical chunk positions can share a cached encoded frame until this source becomes invalid.
+     */
     @FunctionalInterface
     interface Reusable extends Detached {
     }

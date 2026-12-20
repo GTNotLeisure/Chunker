@@ -44,7 +44,8 @@ public class ChunkerGuiFactory implements SimpleGuiFactory {
 
         @SuppressWarnings("rawtypes")
         private static List<IConfigElement> elements(Map<String, Map<String, String>> edits) {
-            // Forge replaces property objects on reload. Copy the metadata before the integrated server can reload.
+            // Forge replaces Property instances on reload, so copy the config metadata before the integrated server can
+            // trigger a reload.
             synchronized (ChunkerConfig.class) {
                 ChunkerConfig.load(Chunker.instance.configFile());
                 List<IConfigElement> elements = new ArrayList<>();
@@ -93,7 +94,8 @@ public class ChunkerGuiFactory implements SimpleGuiFactory {
             this.edit = edit;
             value = field.get();
             if (validValues != null && validValues.length > 0) {
-                // Forge uses each cycle button value as a translation key.
+                // Forge treats each cycle button entry as a localization key, so prefix values with the field's
+                // language key.
                 prefix = langKey + ".";
                 validValues = Arrays.stream(validValues)
                     .map(id -> prefix + id)

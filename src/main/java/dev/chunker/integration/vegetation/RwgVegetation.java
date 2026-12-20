@@ -63,7 +63,7 @@ public class RwgVegetation {
         }
 
         private int anchor(ChunkManagerRealistic manager) {
-            // Neighboring plots share the root height. Concurrent misses sample the same seed on separate managers.
+            // Cache the root height for neighboring chunks; concurrent misses compute the same value deterministically on separate managers.
             int height = anchor;
             if (height == Integer.MIN_VALUE) {
                 height = (int) manager.getNoiseAt(x, z);
@@ -118,7 +118,7 @@ public class RwgVegetation {
             }
             var decorator = decorator(base);
             int attempts = decorator == null ? 0 : Math.clamp(decorator.treesPerChunk, 0, 32);
-            // Optional biomes can be remapped to arbitrary IDs. Read their form mix only once per world.
+            // Match optional mod biomes by class name since their numeric IDs can be remapped, and cache the result once per world.
             Form[] forms = switch (base.getClass()
                 .getSimpleName()) {
                 case "BiomeGenSacredSprings" -> new Form[] { Form.SACRED_OAK };
@@ -143,7 +143,7 @@ public class RwgVegetation {
             return new Decoration(attempts, forms, oasis, soil ? Block.getIdFromBlock(top) : -1);
         }
 
-        // BOPBiome hides the vanilla field with a more specific public decorator. Avoid an optional dependency.
+        // Biomes O' Plenty subclasses shadow the vanilla decorator field with a more specific public field; use reflection to avoid a hard dependency.
         private static BiomeDecorator decorator(BiomeGenBase base) {
             for (var field : base.getClass()
                 .getFields()) {
@@ -152,14 +152,16 @@ public class RwgVegetation {
                 try {
                     if (field.get(base) instanceof BiomeDecorator decorator) return decorator;
                 } catch (IllegalAccessException ignored) {
-                    // A non-public declaring class may expose an inaccessible field.
+                    // Skip fields declared on non-public classes that cannot be accessed reflectively.
                 }
             }
             return base.theBiomeDecorator;
         }
     }
 
-    /** Snapshot registry-dependent data once on the server thread. */
+    /**
+     * Snapshots registry-dependent block and biome decoration data once on the server thread.
+     */
     public RwgVegetation(long seed) {
         this.seed = seed;
         var random = new Random(seed);
@@ -196,8 +198,8 @@ public class RwgVegetation {
 
     public long[] sample(ChunkPos pos, long[] surface, RealisticBiomeBase[] biomeData, ChunkManagerRealistic manager) {
         var plot = new Plot(pos.x() << 4, pos.z() << 4, surface, biomeData, manager);
-        // Live Forge hooks may consume additional random numbers during decoration.
-        // Population starts eight blocks into the source chunk. Four origins cover every intersecting crown.
+        // Note that live Forge decoration hooks may consume extra RNG values compared to this preview.
+        // Population starts 8 blocks into each source chunk, so checking 4 origin chunks covers every intersecting tree crown.
         for (int z = pos.z() - 1; z <= pos.z(); z++) {
             for (int x = pos.x() - 1; x <= pos.x(); x++) {
                 for (var plant : origin(manager, x, z).plants) plot.grow(plant);
@@ -207,7 +209,7 @@ public class RwgVegetation {
     }
 
     private static float[] strengths() {
-        // Match RWG2's repeated float addition, including the final clamp, for every possible 9x9 tally.
+        // Replicate RWG2's repeated float addition and final clamp for every possible count in a 9x9 biome grid.
         var result = new float[82];
         for (int i = 1; i < result.length; i++) result[i] = Math.min(1f, result[i - 1] + .01234569f);
         return result;
@@ -229,7 +231,7 @@ public class RwgVegetation {
         float river = -manager.getRiverStrength(x + 16, z + 16);
         var random = new Random((cx * scaleX + cz * scaleZ) ^ seed);
         var plants = new ArrayList<Plant>();
-        // RWG2 calls biome decorators in internal ID order. A support biome uses its entire decorator above 30%.
+        // Iterate in RWG2's internal biome ID order; support biomes run their full decorator once their weight exceeds 30%.
         for (int id = 0; id < counts.length; id++) {
             if (counts[id] == 0 || decorations[id] == null) continue;
             var biome = RealisticBiomeBase.getBiome(id);
@@ -443,13 +445,13 @@ public class RwgVegetation {
                     && biome != RealisticBiomeBase.redDesertOasis;
                 if (!soil && !(sandy && (dryAcacia || mangrove || form == Form.PALM || form == Form.GIANT))) return;
                 if (base < (mangrove ? 61 : 62)) return;
-                // Border anchors share the coordinate noise unless the local ground would detach the tree.
+                // Use the shared noise-based anchor height near chunk borders unless it differs too much from local ground and would float the tree.
                 if (!shrub && touchesBorder(px, pz, radius)) {
                     int anchor = plant.anchor(manager);
                     if (Math.abs(base - anchor) <= 2) y = anchor;
                 }
             } else {
-                // Ignore isolated crowns projected from an incompatible slope or a distant river bank.
+                // Skip crowns projected from neighboring chunks when the terrain height difference indicates an incompatible slope or riverbank.
                 y = plant.anchor(manager);
                 int edge = Math.clamp(dz, 0, 15) * 16 + Math.clamp(dx, 0, 15);
                 if (Math.abs(height(edge) - y) > radius + 2) return;
@@ -498,7 +500,7 @@ public class RwgVegetation {
         }
 
         private void shrub(int dx, int dz, int y, int random, int material, boolean snowy) {
-            // WorldGenShrub builds three successively smaller square layers with random corners.
+            // Match WorldGenShrub by building three progressively smaller square leaf layers with randomized corners.
             int firstX = Math.max(-2, -dx), lastX = Math.min(2, 15 - dx);
             int firstZ = Math.max(-2, -dz), lastZ = Math.min(2, 15 - dz);
             for (int oz = firstZ; oz <= lastZ; oz++) {

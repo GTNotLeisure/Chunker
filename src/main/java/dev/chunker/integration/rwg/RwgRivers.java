@@ -22,6 +22,9 @@ public class RwgRivers {
     private int chunkX, chunkZ;
     private long seed;
     private boolean simplex;
+    private final RwgCells cells = new RwgCells();
+    private final float[] offsets = new float[32];
+    private final boolean[] columns = new boolean[TerrainFrame.COLUMNS];
     private CompletableFuture<boolean[]> dry;
 
     public void prepare(int x, int z, NoiseGenerator warp, CellNoise cell, Executor executor) {
@@ -34,31 +37,25 @@ public class RwgRivers {
         chunkZ = z;
         seed = cell.getSeed();
         simplex = NoiseGeneratorWrapper.useOpenSimplex;
-        // Capture both independent axes on the owner thread. No world or manager reaches the worker.
-        var offsets = new float[32];
+        // Precompute both independent warp axes on the owning thread so the worker never accesses the world or chunk manager.
         for (int i = 0; i < 16; i++) {
             offsets[i] = warp.noise1((z * 16 + i) / 240f) * 220f;
             offsets[16 + i] = warp.noise1((x * 16 + i) / 240f) * 220f;
         }
-        long cellSeed = seed;
         try {
-            dry = CompletableFuture.supplyAsync(() -> sample(x * 16, z * 16, cellSeed, offsets), executor);
+            dry = CompletableFuture.supplyAsync(() -> sample(x * 16, z * 16), executor);
         } catch (RejectedExecutionException ignored) {
-            // The server can always use the original check.
+            // Drop the prefetch if the executor is full; the server will fall back to the original river check.
         }
     }
 
-    private static boolean[] sample(int baseX, int baseZ, long seed, float[] offsets) {
-        var cell = new CellNoise(seed, (short) 0);
-        cell.setUseDistance(true);
-        var columns = new boolean[TerrainFrame.COLUMNS];
+    private boolean[] sample(int baseX, int baseZ) {
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {
                 float warpedX = baseX + x + offsets[z];
                 float warpedZ = baseZ + z + offsets[16 + x];
                 double u = warpedX / 1250D, v = warpedZ / 1250D;
-                columns[z * 16 + x] = cell.border(u, v, 9D / 1250D, 1f) == 0
-                    && cell.junction(u, v, 60D / 1250D, 1f) == 0;
+                columns[z * 16 + x] = cells.dry(seed, u, v, 9D / 1250D, 60D / 1250D);
             }
         }
         return columns;

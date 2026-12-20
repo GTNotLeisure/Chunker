@@ -58,7 +58,10 @@ public class ClientWorldIdentity {
         if (reply != null) lookup.reply = reply;
     }
 
-    /** Called before a client renderer opens its cache. Never block the render thread. */
+    /**
+     * Checks whether the server's world identity has been resolved before a client renderer opens
+     * its cache, without blocking the render thread.
+     */
     public static boolean ready() {
         var game = Minecraft.getMinecraft();
         var handler = game.getNetHandler();
@@ -77,7 +80,7 @@ public class ClientWorldIdentity {
                 Chunker.LOG.warn("World identity unavailable. Using a separate temporary terrain cache.", error);
             }
         }
-        // Pin the decision across shader and resource reloads, even when a late reply arrives.
+        // Keep the chosen identity fixed across shader and resource reloads, even if a late reply arrives later.
         if (lookup.selected != null) return true;
         lookup.selected = lookup.reply;
         if (lookup.selected != null) return true;

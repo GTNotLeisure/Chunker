@@ -45,7 +45,7 @@ public abstract class RwgTerrainMixin {
     @Unique
     private static final String chunker$init = "<init>(Lnet/minecraft/world/World;Lrwg2/world/ChunkManagerRealistic;JZZ)V";
 
-    // Detached samplers must not initialize saved data or change the live world's noise selector.
+    // Detached preview samplers must not initialize world save data or modify the live world's noise selector.
     @Redirect(
         method = chunker$init,
         at = @At(
@@ -92,7 +92,7 @@ public abstract class RwgTerrainMixin {
         if (biomeData.length != RwgMountains.SAMPLES
             || !((Object) this instanceof RwgSurface.Detached) && !ChunkAccess.generating())
             return nearbyMountainChainInfluence(x, z);
-        // Every supported stride visits (0, 0) first, after the biome grid is complete.
+        // Every supported stride visits (0, 0) first right after the biome grid is populated, so prepare the mountain lookup there.
         if (x == 0 && z == 0) {
             if (chunker$mountains == null) chunker$mountains = new RwgMountains();
             chunker$mountains.prepare(biomeData);
@@ -100,7 +100,7 @@ public abstract class RwgTerrainMixin {
         return chunker$mountains == null ? nearbyMountainChainInfluence(x, z) : chunker$mountains.influence(x, z);
     }
 
-    // Keep RWG's noise pass and all its side effects. Only replace the final column writes.
+    // Let RWG run its full noise pass and side effects, and only replace the final stone/water column fill.
     @Inject(
         method = "generateTerrain",
         at = @At(

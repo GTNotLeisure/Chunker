@@ -24,7 +24,7 @@ public class TerrainWriter {
     private final Method registerBlock;
     private final Method registerBiome;
     private final boolean sky;
-    // Index zero is a valid palette entry. Cache its bit pattern without boxing per column or span.
+    // Sentinel for uncached entries because index zero is a valid palette entry; avoids boxing per column or span.
     private static final long UNKNOWN = -1L;
     private final TLongLongHashMap materials = new TLongLongHashMap(128, 0.5f, 0, UNKNOWN);
     private final TIntLongHashMap biomes = new TIntLongHashMap(64, 0.5f, 0, UNKNOWN);
@@ -42,9 +42,12 @@ public class TerrainWriter {
         this.sky = sky;
     }
 
-    /** Returns the section mask still requiring Roxy capture, or BUSY if the runtime has no room. */
+    /**
+     * Submits a terrain frame to the Roxy runtime and returns a bitmask of sections that still
+     * require Roxy capture, or {@link #BUSY} if the runtime queue has no room.
+     */
     public int submit(TerrainFrame frame) throws Exception {
-        // Reserve room for a whole column before touching the model registry. The renderer is the only producer.
+        // Ensure there is room for all sections in the column before registering models; the renderer is the only producer.
         if ((int) capacity.invoke(runtime) < SECTIONS) return BUSY;
         for (int i = 0; i < COLUMNS; i++) biomeBits[i] = biome(frame.biomes()[i]);
         var layers = frame.surface() == null ? voxels(frame.sections()) : columns(frame);
@@ -67,7 +70,7 @@ public class TerrainWriter {
         var layers = new long[SECTIONS][];
         long[] air = null;
         int top = SECTIONS - 1;
-        // The runtime accepts a shared read-only buffer for all the clear sections above the terrain.
+        // Share one read-only air buffer across all empty sections above the terrain.
         while (top > 0 && sections[top] == null) {
             if (air == null) air = uniform(sky ? 15L << 56 : 0L);
             layers[top--] = air;
@@ -77,7 +80,7 @@ public class TerrainWriter {
             if (sections[sy] != null) layers[sy] = ordinary.map(sections[sy], biomeBits, sky);
             capture |= layers[sy] == null;
         }
-        // A queue update retires any previous pending or partially captured column. Prefer an empty section.
+        // Leave one section for capture so the queue update replaces any pending or partially captured column; prefer an empty top section.
         if (!capture) layers[SECTIONS - 1] = null;
         return layers;
     }
@@ -95,7 +98,7 @@ public class TerrainWriter {
         long water = material(TerrainFrame.state(Block.getIdFromBlock(Blocks.water), 0));
         long[] solid = null, empty = null;
         var layers = new long[SECTIONS][];
-        // The runtime reads but never mutates submitted data. Uniform vertical spans can share a single array.
+        // The runtime never mutates submitted arrays, so uniform solid or empty vertical sections can share a single buffer.
         for (int sy = 0; sy < SECTIONS; sy++) {
             int base = sy << 4;
             long[] cells;

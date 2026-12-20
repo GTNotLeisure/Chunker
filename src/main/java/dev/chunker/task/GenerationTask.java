@@ -79,7 +79,7 @@ public class GenerationTask implements AutoCloseable {
     private boolean prepare() throws IOException, ExecutionException, InterruptedException {
         var path = store.coordinates(id);
         if (preparing == null && !Files.isRegularFile(path)) {
-            // A new scan could reorder a snapshot that has already been partially consumed.
+            // Refuse to regenerate the coordinate snapshot once progress has started, because a new scan could produce coordinates in a different order.
             if (next != 0) throw new IOException("Missing coordinate snapshot " + path);
             preparing = scan.get();
         }
@@ -88,7 +88,7 @@ public class GenerationTask implements AutoCloseable {
             try {
                 preparing.get();
             } finally {
-                // A failed input can be corrected and retried with /chunker continue.
+                // Clear the preparation future so a failed input can be fixed and retried with /chunker continue.
                 preparing = null;
             }
         }
@@ -129,6 +129,18 @@ public class GenerationTask implements AutoCloseable {
         nextAllowed = System.nanoTime();
     }
 
+    /**
+     * Returns the chunk that will be targeted immediately after the current one, or null if unavailable.
+     * While a step is in progress, {@code next} still points to the current target until population succeeds.
+     */
+    public ChunkPos following() {
+        if (state != State.RUNNING || selection.limit() != 0
+            || !(traversal instanceof Traversal.Indexed indexed)
+            || next + 1 >= indexed.size()) return null;
+        var pos = indexed.at(next + 1);
+        return selected(pos) ? pos : null;
+    }
+
     public void lookAhead(int count, Consumer<ChunkPos> request) {
         if (state != State.RUNNING || selection.limit() > 0 && selection.limit() < 20) return;
         long end = Math.min(traversal.size(), next + count);
@@ -137,7 +149,7 @@ public class GenerationTask implements AutoCloseable {
             try {
                 pos = traversal.at(index);
             } catch (IOException unavailable) {
-                // Only the ordered step may fail the task or move the checkpoint.
+                // Ignore read errors during look-ahead; only the ordered step should fail the task or advance the checkpoint.
                 return;
             }
             if (selected(pos)) request.accept(pos);
@@ -149,7 +161,10 @@ public class GenerationTask implements AutoCloseable {
             .startsWith("csv:") || area.contains(pos.x(), pos.z()));
     }
 
-    /** Advance only after successful population. Bound geometry skips to keep scheduling fair. */
+    /**
+     * Processes the next selected chunk and advances the checkpoint only after population succeeds.
+     * Limits the number of out-of-bounds chunks skipped per call so scheduling remains fair across tasks.
+     */
     public boolean step(Consumer<ChunkPos> generator) throws IOException, ExecutionException, InterruptedException {
         if (state == State.PREPARING && !prepare()) return false;
         long now = System.nanoTime();
@@ -166,7 +181,7 @@ public class GenerationTask implements AutoCloseable {
             completed++;
             last = pos;
             if (selection.limit() > 0) {
-                // Carry up to one tick of credit. Resetting to now on each chunk caps fast tasks at 20/s.
+                // Carry up to one server tick (50 ms) of timing credit; resetting to now after every chunk would cap fast tasks at 20 chunks per second.
                 long period = Math.max(1, 1_000_000_000L / selection.limit());
                 nextAllowed = now - Math.min(now - nextAllowed, 50_000_000L) + period;
             }
@@ -234,7 +249,7 @@ public class GenerationTask implements AutoCloseable {
             close();
             store.remove(checkpoint());
         } catch (IOException error) {
-            // A retry must reopen the snapshot since Windows requires closing it before deletion.
+            // Clear the traversal so a retry reopens the coordinate snapshot, since Windows requires closing the file before deleting it.
             if (scan != null) traversal = null;
             state = State.PAUSED;
             throw error;

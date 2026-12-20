@@ -28,7 +28,7 @@ public class RwgSurface {
     private static final int HEIGHT = 256;
     private static final int GRID_SIDE = 64;
 
-    // Only these private preview subclasses may bypass RWG's world initialization hooks.
+    // Marker interface allowing these preview subclasses to bypass RWG's world initialization hooks.
     public interface Detached {
     }
 
@@ -71,7 +71,7 @@ public class RwgSurface {
 
         @Override
         public RealisticBiomeBase getBiomeDataAt(int x, int z) {
-            // Terrain interpolation and vegetation both sample the same eight-block lattice.
+            // Cache samples on the 8-block lattice shared by terrain interpolation and vegetation placement.
             if (((x | z) & 7) != 0) return super.getBiomeDataAt(x, z);
             int slot = ((z >> 3) & (GRID_SIDE - 1)) * GRID_SIDE + ((x >> 3) & (GRID_SIDE - 1));
             var point = grid.get(slot);
@@ -83,7 +83,7 @@ public class RwgSurface {
 
         @Override
         public float getContinentValue(int x, int z) {
-            // Reuse the height pass during river painting. Biome and landmark lookups can share a local slot.
+            // Cache continent values from the height pass for reuse during river painting and local biome lookups.
             int index = (z & 15) * 16 + (x & 15);
             long key = ChunkPos.key(x, z);
             if (continentKeys[index] != key) {
@@ -118,7 +118,7 @@ public class RwgSurface {
     }
 
     public RwgSurface fork() {
-        // A fixed noise table is read-only. Each worker still owns its manager, generator and column buffers.
+        // Share the read-only noise table across workers while giving each worker its own manager, generator, and column buffers.
         return RwgNoise.withMode(
             RwgNoise.simplex(noise),
             () -> new RwgSurface(cell.getSeed(), continents, ids, noise, manager.grid));
@@ -147,7 +147,7 @@ public class RwgSurface {
         for (int i = 0; i < COLUMNS; i++) {
             if (biomeData[i] == null) biomeData[i] = manager.getBiomeDataAt(x + (i & 15), z + (i >>> 4));
             base[i] = biomeData[i].baseBiome;
-            // Heights and blocks are x-major. Biomes and transmitted columns are z-major.
+            // Heights and block arrays use x-major order, whereas biomes and transmitted columns use z-major order.
             tops[transpose(i)] = RwgColumns.fill(blocks, i, heights[i]);
         }
     }
@@ -160,14 +160,14 @@ public class RwgSurface {
             && river + noise.noise2(x / 10f, z / 10f) * 0.15f > 0.8f) {
             base[i] = biome.riverBiome;
         }
-        // RWG2 expects world X/Z followed by local Z/X.
+        // RWG2's rReplace expects world (x, z) followed by local (z, x).
         if (biome instanceof RealisticBiomeIslandVolcano volcano && continents) {
             paintVolcano(volcano, i, x, z, heights, river);
         } else {
             biome.rReplace(blocks, metadata, x, z, z & 15, x & 15, -1, null, random, noise, cell, heights, river, base);
         }
 
-        // Preserve the native random sequence for the next column.
+        // Place bedrock using the same RNG calls as RWG so the random sequence stays aligned for subsequent columns.
         int start = transpose(i) * HEIGHT;
         blocks[start] = Blocks.bedrock;
         for (int bound = 2; bound <= 5; bound++) blocks[start + random.nextInt(bound)] = Blocks.bedrock;
@@ -213,7 +213,7 @@ public class RwgSurface {
 
     private long readColumn(int index) {
         int start = transpose(index) * HEIGHT;
-        // Painters may extend the original column with snow layers or lava.
+        // Scan upward first in case surface painters added snow layers or lava above the initial stone height.
         int y = tops[index];
         while (y < HEIGHT - 1 && !isAir(blocks[start + y + 1])) y++;
         while (y > 0 && isAir(blocks[start + y])) y--;
@@ -253,7 +253,7 @@ public class RwgSurface {
 
     private int exposedBottom(int i, int start) {
         int x = i & 15, z = i >>> 4;
-        // Keep the outer layers at chunk seams where a neighboring height is unavailable.
+        // Retain up to 8 blocks of depth along chunk borders where neighboring column heights are not available.
         int bottom = x == 0 || x == 15 || z == 0 || z == 15 ? tops[i] - 8 : tops[i];
         if (x != 0) bottom = Math.min(bottom, tops[i - 1] + 1);
         if (x != 15) bottom = Math.min(bottom, tops[i + 1] + 1);

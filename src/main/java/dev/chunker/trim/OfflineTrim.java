@@ -11,11 +11,16 @@ import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import dev.chunker.area.Selection;
 import dev.chunker.area.Selection.Footprint;
@@ -28,6 +33,7 @@ public class OfflineTrim {
         "help.title",
         "help.usage",
         "help.options",
+        "help.compact",
         "help.stop",
         "help.world",
         "help.radii",
@@ -36,7 +42,13 @@ public class OfflineTrim {
     private static final Map<String, String> MESSAGES = loadMessages();
 
     public record Options(Path world, String folder, Footprint area, boolean inside, long cutoff, long inhabited,
-        boolean apply) {}
+        boolean apply, boolean compact) {
+
+        public Options(Path world, String folder, Footprint area, boolean inside, long cutoff, long inhabited,
+            boolean apply) {
+            this(world, folder, area, inside, cutoff, inhabited, apply, false);
+        }
+    }
 
     private OfflineTrim() {}
 
@@ -89,7 +101,7 @@ public class OfflineTrim {
             }
             return true;
         } catch (IOException ignored) {
-            // Fall back to English or raw translation keys if a bundled language file cannot be read.
+            // Fall back to English or raw message keys if a bundled language file cannot be read.
             return false;
         }
     }
@@ -103,7 +115,7 @@ public class OfflineTrim {
     private static Options parse(String[] args) throws IOException {
         var world = Path.of(args[0])
             .toRealPath();
-        // Crucible also writes level.dat in dimension folders. The server locks only the Overworld root.
+        // Crucible also places a level.dat inside dimension folders, but the server only locks the Overworld root directory.
         var parent = world.getParent();
         if (parent != null && world.getFileName()
             .toString()
@@ -116,14 +128,14 @@ public class OfflineTrim {
             throw new IOException("Expected a world directory containing level.dat");
         String shape = "square", folder = "";
         double x = Double.NaN, z = Double.NaN, rx = Double.NaN, rz = Double.NaN;
-        boolean inside = false, apply = false;
+        boolean inside = false, apply = false, compact = false;
         long cutoff = -1, inhabited = -1;
         var seen = new HashSet<String>();
         for (int i = 1; i < args.length; i++) {
             if (!seen.add(args[i])) throw new IllegalArgumentException("Duplicate option: " + args[i]);
             int required = switch (args[i]) {
                 case "--center" -> 2;
-                case "--apply", "--inside" -> 0;
+                case "--apply", "--inside", "--compact" -> 0;
                 default -> 1;
             };
             if (i + required >= args.length) throw new IllegalArgumentException("Missing value for option: " + args[i]);
@@ -143,6 +155,7 @@ public class OfflineTrim {
                 }
                 case "--inside" -> inside = true;
                 case "--apply" -> apply = true;
+                case "--compact" -> compact = true;
                 case "--inhabited" -> {
                     inhabited = Long.parseLong(args[++i]);
                     if (inhabited < 0) throw new IllegalArgumentException("Invalid value for --inhabited");
@@ -157,12 +170,17 @@ public class OfflineTrim {
                 default -> throw new IllegalArgumentException("Unknown option: " + args[i]);
             }
         }
+        if (Files.isSymbolicLink(world.resolve(folder)))
+            throw new IOException("Dimension directory cannot be a symbolic link");
+        if (compact) {
+            if (!List.of("--compact", "--dimension", "--apply")
+                .containsAll(seen)) throw new IllegalArgumentException(text("compact.options"));
+            return new Options(world, folder, null, false, -1, -1, apply, true);
+        }
         var selection = new Selection(0, shape, x, z, rx, rz, "ring", 0).withRadii(rx, rz);
         var footprint = selection.footprint();
         if (rx != rz && !footprint.shape()
             .usesBothRadii()) throw new IllegalArgumentException("Shape accepts one radius: " + shape);
-        if (Files.isSymbolicLink(world.resolve(folder)))
-            throw new IOException("Dimension directory cannot be a symbolic link");
         return new Options(world, folder, footprint, inside, cutoff, inhabited, apply);
     }
 
@@ -178,12 +196,16 @@ public class OfflineTrim {
     }
 
     private static void execute(Options options) throws IOException {
-        warnAboutCheckpoint(options);
         Path directory = options.world()
             .resolve(options.folder())
             .resolve("region");
-        var area = options.area();
         System.out.println(directory);
+        if (options.compact()) {
+            compact(options, directory);
+            return;
+        }
+        warnAboutCheckpoint(options);
+        var area = options.area();
         System.out.println(
             text("summary", text(options.inside() ? "inside" : "outside"), area.x(), area.z(), area.rx(), area.rz()));
         List<RegionEdit> edits = new ArrayList<>();
@@ -207,33 +229,133 @@ public class OfflineTrim {
             System.out.println(text("unchanged"));
             return;
         }
+        apply(options, edits);
+    }
+
+    private static void compact(Options options, Path directory) throws IOException {
+        var edits = new ArrayList<RegionEdit>();
+        for (var file : Regions.list(directory)) edits.add(RegionEdit.plan(file, options));
+        if (options.apply() && !edits.isEmpty()) {
+            apply(options, edits);
+            return;
+        }
+        var savings = pack(edits, null, null);
+        System.out.println(
+            text(
+                "compact.total",
+                Arrays.stream(savings)
+                    .filter(delta -> delta > 0)
+                    .count(),
+                Arrays.stream(savings)
+                    .sum()));
+        System.out.println(text("unchanged"));
+    }
+
+    private static long[] pack(List<RegionEdit> edits, Path originals, Path staged) throws IOException {
+        var savings = new long[edits.size()];
+        if (edits.isEmpty()) return savings;
+        // Limit concurrency so each worker holds only a bounded buffer set, and wait for all workers to close their files before committing.
+        int workers = Math.min(
+            edits.size(),
+            Math.min(
+                4,
+                Runtime.getRuntime()
+                    .availableProcessors()));
+        var next = new AtomicInteger();
+        Callable<Void> worker = () -> {
+            try (var packer = new RegionPacker()) {
+                for (int i = next.getAndIncrement(); i < edits.size(); i = next.getAndIncrement()) {
+                    var edit = edits.get(i);
+                    if (staged == null) savings[i] = edit.length() - packer.measure(edit.file());
+                    else {
+                        var name = edit.file()
+                            .getFileName();
+                        var copy = originals.resolve(name);
+                        var target = staged.resolve(name);
+                        Files.copy(edit.file(), copy, StandardCopyOption.COPY_ATTRIBUTES);
+                        edit.verify(copy);
+                        savings[i] = edit.length() - packer.write(copy, target);
+                        if (savings[i] == 0) {
+                            Files.delete(target);
+                            Files.delete(copy);
+                        }
+                    }
+                    if (savings[i] < 0) throw new IOException("Packed region grew " + edit.file());
+                }
+            } catch (IOException | RuntimeException error) {
+                next.set(edits.size());
+                throw error;
+            }
+            return null;
+        };
+        try (var pool = Executors.newFixedThreadPool(workers)) {
+            for (var task : pool.invokeAll(Collections.nCopies(workers, worker))) task.get();
+        } catch (ExecutionException error) {
+            if (error.getCause() instanceof IOException failure) throw failure;
+            throw new IOException("Region compaction failed", error.getCause());
+        } catch (InterruptedException stopped) {
+            Thread.currentThread()
+                .interrupt();
+            throw new IOException("Region compaction interrupted", stopped);
+        }
+        return savings;
+    }
+
+    private static void apply(Options options, List<RegionEdit> edits) throws IOException {
+        for (var edit : edits) {
+            if (!Files.isWritable(edit.file())) throw new IOException("Read-only region: " + edit.file());
+        }
         var backups = Files.createDirectories(
             options.world()
                 .resolve("chunker/backups"));
         var run = Files.createTempDirectory(
             backups,
-            "trim-" + Instant.now()
+            (options.compact() ? "compact-" : "trim-") + Instant.now()
                 .getEpochSecond() + "-");
-        var originals = Files.createDirectories(
-            run.resolve(options.folder())
-                .resolve("region"));
-        var staged = Files.createDirectory(run.resolve("pending"));
+        var originals = run.resolve(options.folder())
+            .resolve("region");
+        var staged = run.resolve("pending");
+        var changes = new ArrayList<RegionEdit>();
+        long saved = 0;
+        try {
+            Files.createDirectories(originals);
+            Files.createDirectory(staged);
+            if (options.compact()) {
+                var savings = pack(edits, originals, staged);
+                for (int i = 0; i < edits.size(); i++) {
+                    if (savings[i] > 0) changes.add(edits.get(i));
+                    saved += savings[i];
+                }
+            } else {
+                for (var edit : edits) {
+                    var name = edit.file()
+                        .getFileName();
+                    var copy = originals.resolve(name);
+                    Files.copy(edit.file(), copy, StandardCopyOption.COPY_ATTRIBUTES);
+                    edit.verify(copy);
+                    edit.rewrite(copy, staged.resolve(name));
+                    changes.add(edit);
+                }
+            }
+        } catch (IOException | RuntimeException error) {
+            // Original region files are not modified until the commit loop, so clean up only the temporary files created by this staging run.
+            try {
+                discard(run, originals, staged, edits, false);
+            } catch (IOException cleanup) {
+                error.addSuppressed(cleanup);
+                System.err.println(text("pending", run));
+            }
+            throw error;
+        }
+        if (changes.isEmpty()) {
+            discard(run, originals, staged, edits, false);
+            System.out.println(text("unchanged"));
+            return;
+        }
         System.out.println(text("backup", originals));
-        for (var edit : edits) {
-            var copy = originals.resolve(
-                edit.file()
-                    .getFileName());
-            Files.copy(edit.file(), copy, StandardCopyOption.COPY_ATTRIBUTES);
-            edit.verify(copy);
-        }
-        for (var edit : edits) {
-            Path name = edit.file()
-                .getFileName();
-            edit.rewrite(originals.resolve(name), staged.resolve(name));
-        }
         var committed = new ArrayList<RegionEdit>();
         try {
-            for (var edit : edits) {
+            for (var edit : changes) {
                 Path name = edit.file()
                     .getFileName();
                 edit.verify(originals.resolve(name));
@@ -256,10 +378,46 @@ public class OfflineTrim {
                     System.err.println(text("restore", name));
                 }
             }
+            // Keep all backup copies after a commit attempt, even if rolling back partially failed.
+            try {
+                discard(run, originals, staged, changes, true);
+            } catch (IOException cleanup) {
+                problem.addSuppressed(cleanup);
+                System.err.println(text("pending", run));
+            }
             throw problem;
         }
         Files.delete(staged);
-        System.out.println(text("complete"));
+        if (options.compact()) System.out.println(text("compact.total", changes.size(), saved));
+        else System.out.println(text("complete"));
+    }
+
+    private static void discard(Path run, Path originals, Path staged, List<RegionEdit> edits, boolean keepBackups)
+        throws IOException {
+        IOException failure = null;
+        for (var edit : edits) {
+            var name = edit.file()
+                .getFileName();
+            failure = remove(staged.resolve(name), failure);
+            if (!keepBackups) failure = remove(originals.resolve(name), failure);
+        }
+        failure = remove(staged, failure);
+        if (!keepBackups) {
+            failure = remove(originals, failure);
+            if (!run.equals(originals.getParent())) failure = remove(originals.getParent(), failure);
+            failure = remove(run, failure);
+        }
+        if (failure != null) throw failure;
+    }
+
+    private static IOException remove(Path path, IOException failure) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException error) {
+            if (failure == null) return error;
+            failure.addSuppressed(error);
+        }
+        return failure;
     }
 
     private static void replace(Path from, Path to) throws IOException {

@@ -49,7 +49,8 @@ public class WorldScan {
     }
 
     private void index(Path directory) throws IOException {
-        // Include one ring of adjacent regions so a partial cluster can cross selection seams.
+        // Scan one extra ring of surrounding regions so unpopulated chunk clusters spanning the selection border are
+        // still detected.
         int minX = ((area.x() - area.rx()) >> 5) - 1, maxX = ((area.x() + area.rx()) >> 5) + 1;
         int minZ = ((area.z() - area.rz()) >> 5) - 1, maxZ = ((area.z() + area.rz()) >> 5) + 1;
         try (var files = Files.newDirectoryStream(directory, "r.*.*.mca")) {
@@ -143,7 +144,8 @@ public class WorldScan {
         }
 
         private void excludeExterior() throws IOException {
-            // Read only boundary NBT. A populated chunk shields all interior neighbors behind it.
+            // Inspect NBT only along the unpopulated frontier; once a populated chunk is reached, it blocks the flood
+            // fill from entering the interior.
             try (var channel = FileChannel.open(file, StandardOpenOption.READ)) {
                 var header = ByteBuffer.allocate(Regions.SECTOR);
                 Regions.read(channel, header);

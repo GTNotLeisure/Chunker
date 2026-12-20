@@ -121,7 +121,8 @@ public class TaskStore {
             path(
                 checkpoint.selection()
                     .dimension()));
-        // Only the checkpoint makes a task resumable. A locked snapshot must not revive it.
+        // Delete the checkpoint first so the task cannot be resumed even if the coordinate snapshot file is locked and
+        // fails to delete.
         var snapshot = coordinates(checkpoint.id());
         try {
             Files.deleteIfExists(snapshot);

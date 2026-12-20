@@ -21,6 +21,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.gen.ChunkProviderServer;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -82,7 +83,7 @@ public class ServerTerrain implements AutoCloseable {
     private Settings settings;
     private int tick;
     private int turn;
-    private Generation automatic;
+    private Generation generation;
     private long realChunks;
     private long stored;
 
@@ -112,12 +113,12 @@ public class ServerTerrain implements AutoCloseable {
         }
     }
 
-    private record Generation(WorldServer world, ChunkPos pos, TerrainStream stream) {}
+    private record Generation(WorldServer world, ChunkPos pos, Supplier<ChunkPos> following) {}
 
     private record Viewer(EntityPlayerMP player, TerrainStream stream, int x, int z, int viewDistance) {
 
         private boolean watches(ChunkPos pos) {
-            // Login and teleport can leave watchers around the previous position while the new view loads.
+            // Check distance to the player's current chunk because login or teleport can briefly leave watchers at the old position.
             if (Math.abs(pos.x() - x) > viewDistance || Math.abs(pos.z() - z) > viewDistance) return false;
             if (stream.includeLoaded() && player.playerNetServerHandler.netManager.isLocalChannel()
                 && !stream.scan()
@@ -157,7 +158,7 @@ public class ServerTerrain implements AutoCloseable {
                 entry -> !entry.getKey()
                     .isChannelOpen() || entry.getValue()
                         .expired(tick));
-        // Invalidate before draining so a live noise switch cannot publish old, unsent previews.
+        // Invalidate stale preview samplers before draining streams so an outdated noise configuration cannot send old previews.
         samplers.entrySet()
             .removeIf(entry -> {
                 var world = entry.getKey();
@@ -175,7 +176,7 @@ public class ServerTerrain implements AutoCloseable {
             if (player.playerNetServerHandler == null) continue;
             var manager = player.playerNetServerHandler.netManager;
             var request = network.poll(manager);
-            // Switching back to preview must not publish a chunk left half-decorated by a failed generator.
+            // Stop streaming for dimensions where generation failed so we never publish a half-decorated chunk.
             if (access.interruptedAt(player.dimension) != null) {
                 streams.remove(manager);
                 continue;
@@ -223,14 +224,20 @@ public class ServerTerrain implements AutoCloseable {
     private void prepareTerrain(WorldServer world, ChunkPos pos) {
         if (!workers.getQueue()
             .isEmpty() || !(world.getWorldChunkManager() instanceof TerrainPreparation source)) return;
-        prepareTerrain(source, pos);
+        prepareTerrain(world, source, pos);
     }
 
-    private void prepareTerrain(TerrainPreparation source, ChunkPos pos) {
+    private void prepareTerrain(WorldServer world, TerrainPreparation source, ChunkPos pos) {
         if (failedTerrain.contains(source.getClass())) return;
         try {
-            // A neighboring target usually leaves just the southeast corner to be generated.
-            source.prepareTerrain(pos.x() + 1, pos.z() + 1, workers);
+            // Find the first unloaded corner of the 2x2 neighborhood to prepare, checking only the standard provider's loaded index.
+            var provider = world.theChunkProviderServer;
+            for (int corner = 3; corner >= 0; corner--) {
+                int x = pos.x() + (corner & 1), z = pos.z() + (corner >>> 1);
+                if (provider.getClass() == ChunkProviderServer.class && provider.chunkExists(x, z)) continue;
+                source.prepareTerrain(x, z, workers);
+                return;
+            }
         } catch (RuntimeException | LinkageError error) {
             failedTerrain.add(source.getClass());
             LOG.warn(
@@ -242,27 +249,36 @@ public class ServerTerrain implements AutoCloseable {
     }
 
     public void preparePopulation(WorldServer world, int chunkX, int chunkZ) {
-        // Optional pure work has lower priority than frames waiting for delivery.
+        // Skip optional preparation work while workers are busy encoding frames for delivery.
         if (!workers.getQueue()
             .isEmpty()) return;
         var manager = world.getWorldChunkManager();
         if (manager instanceof PopulationPreparation source) preparePopulation(source, chunkX, chunkZ);
 
-        // One corner can trigger several population callbacks. Only the requested target starts lookahead.
-        var target = automatic;
+        // Loading one corner can trigger multiple population callbacks; only start lookahead for the active target chunk.
+        var target = generation;
         if (target == null || target.world() != world
             || target.pos()
                 .x() != chunkX
             || target.pos()
                 .z() != chunkZ
             || !(manager instanceof TerrainPreparation source)) return;
-        automatic = null;
+        generation = null;
         if (!workers.getQueue()
             .isEmpty()) return;
-        var next = target.stream()
-            .scan()
-            .peekTarget();
-        if (next != null && !next.equals(target.pos())) prepareTerrain(source, next);
+        var next = target.following()
+            .get();
+        if (next != null && !next.equals(target.pos())) prepareTerrain(world, source, next);
+    }
+
+    private Chunk generate(WorldServer world, ChunkPos pos, boolean manual, Supplier<ChunkPos> following) {
+        prepareTerrain(world, pos);
+        generation = new Generation(world, pos, following);
+        try {
+            return manual ? access.manual(world, pos) : access.generate(world, pos);
+        } finally {
+            generation = null;
+        }
     }
 
     private void preparePopulation(PopulationPreparation source, int chunkX, int chunkZ) {
@@ -303,6 +319,21 @@ public class ServerTerrain implements AutoCloseable {
         return false;
     }
 
+    private boolean needsFrame(int dimension, ChunkPos pos) {
+        for (var viewer : viewers) {
+            var stream = viewer.stream();
+            if (stream.dimension() == dimension && stream.scan()
+                .contains(pos)) return true;
+        }
+        return false;
+    }
+
+    public void prefetchManual(WorldServer world, ChunkPos pos) {
+        var reads = access.reads();
+        if (needsFrame(world.provider.dimensionId, pos)) reads.request(world, pos);
+        else reads.requestPopulation(world, pos);
+    }
+
     public void unload(WorldServer world) {
         samplers.remove(world);
         int dimension = world.provider.dimensionId;
@@ -330,29 +361,43 @@ public class ServerTerrain implements AutoCloseable {
         manual(dimension, pos, ignored -> {});
     }
 
-    /** Only disk hits justify speculating on the next band of a manual traversal. */
+    /**
+     * Generates or loads a chunk for a manual task, invoking {@code diskHit} only when an already
+     * populated chunk was read from disk to justify prefetching the next band.
+     */
     public void manual(int dimension, ChunkPos pos, Consumer<WorldServer> diskHit) {
+        manual(dimension, pos, diskHit, () -> null);
+    }
+
+    public void manual(int dimension, ChunkPos pos, Consumer<WorldServer> diskHit, Supplier<ChunkPos> following) {
         var interrupted = access.interruptedAt(dimension);
         if (interrupted != null) throw new IllegalStateException("Previous generation failed near " + interrupted);
         Chunk chunk;
+        // Re-check whether any viewer needs this chunk, as players may have moved or subscribed since prefetching.
+        boolean capture = needsFrame(dimension, pos);
         try {
             var world = ChunkAccess.loadWorld(dimension);
+            if (!capture && access.reads()
+                .takePopulated(world, pos)) {
+                diskHit.accept(world);
+                stored++;
+                return;
+            }
             var existing = access.read(world, pos);
             if (existing != null && existing.isTerrainPopulated) {
                 chunk = existing;
                 if (!chunk.isChunkLoaded) diskHit.accept(world);
                 stored++;
             } else {
-                prepareTerrain(world, pos);
-                chunk = access.manual(world, pos);
+                chunk = generate(world, pos, true, following);
                 realChunks++;
             }
         } catch (IOException error) {
-            // Do not hand a failed read to the generator as an empty chunk.
+            // Propagate read errors instead of letting the generator overwrite a corrupted chunk as if it were empty.
             throw new UncheckedIOException(error);
         }
-        if (viewers.isEmpty()) return;
-        // Previews must give way to a newly populated target even when it was already visited.
+        if (!capture) return;
+        // Force a refresh for viewers in this dimension so the newly populated chunk replaces any earlier preview.
         for (var viewer : viewers) {
             if (viewer.stream()
                 .dimension() == dimension)
@@ -396,7 +441,10 @@ public class ServerTerrain implements AutoCloseable {
         return false;
     }
 
-    /** All world, block and provider access finishes before a frame crosses the worker boundary. */
+    /**
+     * Prepares a terrain frame for the given chunk, completing all world, block, and chunk provider
+     * access on the server thread before handing encoding off to a worker.
+     */
     private void prepare(WorldServer world, TerrainStream stream, ChunkPos pos) throws IOException {
         int dimension = stream.dimension();
         var scan = stream.scan();
@@ -411,22 +459,16 @@ public class ServerTerrain implements AutoCloseable {
             }
         }
         Chunk chunk = access.read(world, pos);
-        // A refresh is read-only. Population may also touch an as-yet unpopulated frontier chunk.
+        // Refreshes are read-only and never trigger generation, though population may have touched an unpopulated frontier chunk.
         if (refresh && (chunk == null || !chunk.isTerrainPopulated)) {
             if (scan.awaitingInitial(pos)) throw new IOException("Newly populated chunk not readable at " + pos);
             scan.mark(pos);
             return;
         }
         if (settings.mode() == Mode.REAL && (chunk == null || !chunk.isTerrainPopulated)) {
-            prepareTerrain(world, pos);
-            automatic = new Generation(world, pos, stream);
-            try {
-                chunk = access.generate(world, pos);
-            } finally {
-                automatic = null;
-            }
+            chunk = generate(world, pos, false, scan::peekTarget);
             realChunks++;
-            // Fold population and the first save into one snapshot. Hold coordinates only, never unloaded chunks.
+            // Defer capturing so population and the initial save are folded into one snapshot, storing only coordinates rather than unloaded chunks.
             if (!refresh && scan.defer(pos, tick + REFRESH_DELAY)) {
                 for (var viewer : viewers) {
                     var other = viewer.stream();
@@ -450,7 +492,7 @@ public class ServerTerrain implements AutoCloseable {
     private CompletableFuture<EncodedFrame> sample(WorldServer world, int dimension, ChunkPos pos) {
         var cache = samplers.computeIfAbsent(world, current -> new PreviewCache(sources.create(current, WORKERS)));
         var source = cache.source;
-        // This lookup follows access.read, so a saved or loaded chunk always wins.
+        // Preview sampling only runs after access.read finds nothing, so saved or loaded chunks always take priority.
         if (source instanceof PreviewSource.Reusable reusable)
             return cache.reuse(pos, () -> submit(() -> reusable.sample(dimension, pos), true));
         if (source instanceof PreviewSource.Detached detached)
@@ -472,14 +514,17 @@ public class ServerTerrain implements AutoCloseable {
                 if (preview) previews.incrementAndGet();
                 return encoded;
             } catch (IOException | RuntimeException | LinkageError error) {
-                // A failed sample has no sequence number and must not break an otherwise healthy subscription.
+                // Swallow per-frame errors and return null so one failed sample does not break an active subscription.
                 report(error);
                 return null;
             }
         }, workers);
     }
 
-    /** All matching receivers reuse one encoded frame in the order scheduled on the server thread. */
+    /**
+     * Distributes a single shared encoded frame to all matching viewers in the order scheduled on
+     * the server thread.
+     */
     private void distribute(int dim, ChunkPos pos, Supplier<CompletableFuture<EncodedFrame>> producer) {
         CompletableFuture<EncodedFrame> encoded = null;
         for (var viewer : viewers) {

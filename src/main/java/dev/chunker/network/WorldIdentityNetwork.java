@@ -33,7 +33,7 @@ public class WorldIdentityNetwork {
 
     public static void open(Path root, boolean integrated) {
         var id = UUID.randomUUID();
-        // LAN guests need an identity even though the local owner keeps Roxy's native save key.
+        // Generate an identity for LAN guests, even though the local host uses Roxy's native save key.
         if (integrated) {
             world = id;
             return;

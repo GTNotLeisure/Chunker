@@ -45,7 +45,7 @@ public class DistantColumns {
         int baseZ = (frame.pos()
             .z() * 16) & (FullDataSourceV2.WIDTH - 1);
         boolean surface = frame.surface() != null;
-        // A preview of the Nether or End also uses voxels. Only populated snapshots may upgrade stored terrain.
+        // Previews of the Nether and End also use full voxel sections, so only populated chunks should upgrade existing terrain.
         var step = frame.populated() ? EDhApiWorldGenerationStep.FEATURES : EDhApiWorldGenerationStep.DOWN_SAMPLED;
         int previous = target.columnGenerationSteps.getByte(FullDataSourceV2.relativePosToIndex(baseX, baseZ));
         if (previous != EDhApiWorldGenerationStep.EMPTY.value && previous > step.value) return;
@@ -67,13 +67,13 @@ public class DistantColumns {
             var points = target.getColumnAtRelPos(x, z);
             points.clear();
             for (int top = HEIGHT; top > 0;) {
-                // Skip uniform sky and bedrock-facing stone without visiting all 256 cells.
+                // Skip uniform air at the top and solid stone at the bottom instead of iterating over all 256 blocks.
                 int bottom = Math.min(top - 1, airStart);
                 long state = column[bottom] >>> 8;
                 while (bottom > stoneEnd && (column[bottom - 1] >>> 8) == state) bottom--;
                 if (bottom < stoneEnd || bottom == stoneEnd && (stone >>> 8) == state) bottom = 0;
                 int id = target.mapping.addIfNotPresentAndGetId(tint, block(state));
-                // DH samples light immediately above the run and bakes skylight again after merging the section.
+                // Distant Horizons reads light from just above each vertical run and recalculates skylight after merging the section.
                 int light = (int) column[top] & 255;
                 points
                     .add(FullDataPointUtil.encode(id, top - bottom, bottom, (byte) (light & 15), (byte) (light >>> 4)));
@@ -88,7 +88,7 @@ public class DistantColumns {
     private void indexDetails(long[] details) {
         Arrays.fill(first, -1);
         if (details == null) return;
-        // Reverse insertion preserves the overlay order of leaves, trunks and surface materials.
+        // Insert in reverse so traversing the linked list preserves the original overlay order of leaves, trunks, and surface blocks.
         for (int i = details.length - 1; i >= 0; i--) {
             int index = (int) details[i] & 255;
             next[i] = first[index];
@@ -130,7 +130,7 @@ public class DistantColumns {
         int id = TerrainFrame.id(state), meta = TerrainFrame.meta(state);
         int slot = (id * 31 + meta) & (PALETTE_SIZE - 1);
         if (keys[slot] == state) return blocks[slot];
-        // DH's 1.7.10 cache packs a 16-bit block ID and the full 16-bit metadata into one int.
+        // Distant Horizons on 1.7.10 packs a 16-bit block ID and 16-bit metadata into one int, so IDs above 65535 cannot be stored.
         if (id > 0xFFFF) {
             if (!warnedAboutIds) {
                 warnedAboutIds = true;

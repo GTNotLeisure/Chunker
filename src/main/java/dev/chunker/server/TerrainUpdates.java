@@ -40,7 +40,7 @@ public class TerrainUpdates {
     @SubscribeEvent
     public void populated(PopulateChunkEvent.Post event) {
         if (!(event.world instanceof WorldServer world) || !access.isOwnerThread() || !terrain.watching()) return;
-        // Population starts eight blocks into the chunk. The same footprint applies to manual and automatic jobs.
+        // Population is offset by 8 blocks into the chunk and can modify the 2x2 southeast area for both manual and automatic jobs.
         for (int dz = 0; dz <= 1; dz++) {
             for (int dx = 0; dx <= 1; dx++) {
                 terrain.refresh(world.provider.dimensionId, new ChunkPos(event.chunkX + dx, event.chunkZ + dz));
@@ -50,8 +50,8 @@ public class TerrainUpdates {
 
     @SubscribeEvent
     public void saved(ChunkDataEvent.Save event) {
-        // Modded structures can reach well beyond the four chunks of vanilla population.
-        // Queue coordinates only. The Anvil loader has not yet published this save.
+        // Modded structures can modify chunks outside the vanilla 2x2 population area.
+        // Queue only the chunk coordinates here, since the Anvil loader has not finished writing the save yet.
         if (!(event.world instanceof WorldServer world) || !access.isOwnerThread() || !terrain.watching()) return;
         var chunk = event.getChunk();
         if (chunk.isTerrainPopulated && chunk.isModified)

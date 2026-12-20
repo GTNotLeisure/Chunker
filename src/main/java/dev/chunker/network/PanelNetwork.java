@@ -38,7 +38,7 @@ public class PanelNetwork {
 
     private static class Inbox {
 
-        // The panel may send an edit while a status poll is in flight.
+        // Capacity of 2 allows an action packet to be queued while a status poll is already in flight.
         private final ArrayBlockingQueue<byte[]> packets = new ArrayBlockingQueue<>(2);
         private int nextTick;
     }

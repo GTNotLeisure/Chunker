@@ -43,7 +43,7 @@ public class RwgLandforms extends ContinentalNoise {
         this.geometry = geometry;
     }
 
-    // One task owns this sampler's mutable island and landmark maps and its column buffer at a time.
+    // Only one background task may use this sampler's mutable maps and column buffer at a time.
     public void prepare(int chunkX, int chunkZ, Executor executor) {
         if (failed || pending != null && !pending.isDone()) return;
         if (pending != null && !usable()) return;
@@ -57,12 +57,12 @@ public class RwgLandforms extends ContinentalNoise {
         try {
             pending = CompletableFuture.runAsync(() -> sample(x, z), executor);
         } catch (RejectedExecutionException ignored) {
-            // Optional work may be dropped without delaying the server.
+            // Drop the prefetch task if the executor is saturated rather than delaying the server.
         }
     }
 
     private void sample(int x, int z) {
-        // RWG's value query computes the entire native landform, including islands, caves and volcanoes.
+        // Calling getValue computes the full landform for the column, including islands, caves, and volcanoes.
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) getValue(x + dx, z + dz);
         }
@@ -82,7 +82,8 @@ public class RwgLandforms extends ContinentalNoise {
         return buffer[index];
     }
 
-    // RWG marks a column valid before finishing its landmarks. Never recycle a partially written sampler.
+    // Never reuse a sampler that failed or became stale, because RWG marks columns valid before finishing their
+    // landmarks.
     private boolean usable() {
         if (pending.isCompletedExceptionally() || !geometry.equals(Geometry.current())) {
             pending = null;
@@ -93,11 +94,11 @@ public class RwgLandforms extends ContinentalNoise {
         return true;
     }
 
-    // Called by the owner only. A successful exchange transfers exclusive ownership of both buffers.
+    // Called only by the owning thread; a successful swap transfers exclusive ownership of both column buffers.
     public Object[] take(int x, int z, Object[] previous) {
         if (pending == null) return previous;
         int offset = (x - originX) | (z - originZ);
-        // A neighboring biome grid can touch this chunk first. Wait for dense sampling before exchanging.
+        // Wait for dense per-block sampling rather than swapping on a coarse neighboring biome-grid lookup.
         if ((offset & ~15) != 0 || (offset & 7) == 0 || !pending.isDone() || !usable()) return previous;
         pending = null;
         Object[] ready = columns;

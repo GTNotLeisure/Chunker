@@ -99,8 +99,9 @@ public class ClientSession implements AutoCloseable {
             if (next == null) break;
             var frame = next.frame();
             var pos = frame.pos();
-            // The server clipped this frame to the subscribed view before sending it. A brief turn between
-            // server ticks must not acknowledge and discard a valid edge chunk that the host still counts as seen.
+            // The server already clipped this frame to the subscribed view before sending it.
+            // A brief camera turn between server ticks must not acknowledge and drop a valid edge chunk that the server
+            // still considers seen.
             if (!includeLoaded && !(world.getChunkProvider()
                 .provideChunk(pos.x(), pos.z()) instanceof EmptyChunk)) {
                 skipped++;
@@ -120,7 +121,7 @@ public class ClientSession implements AutoCloseable {
             measuredCount = delivered;
             measuredAt = start;
         }
-        // Keep a small amount in flight while the renderer is still making progress.
+        // Keep a smaller window in flight while the renderer is busy but still making progress.
         int window = !busy ? capacity : acknowledged == previousAck ? 0 : capacity / 2;
         ticks++;
         if (window == lastWindow && lastRadius == radius && ticks % 40 != 0 && lastAck == acknowledged) return null;

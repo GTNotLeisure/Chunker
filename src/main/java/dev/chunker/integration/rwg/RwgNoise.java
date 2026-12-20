@@ -24,11 +24,20 @@ public class RwgNoise {
         RwgNoise chunker$noise();
     }
 
-    private record Samples(float[] offsets, float[] rivers, float[] biomes, float[] carving, float[] beds) {}
+    private static class Samples {
+
+        private final float[] offsets = new float[32];
+        private final float[] rivers = new float[TerrainFrame.COLUMNS];
+        private final float[] biomes = new float[TerrainFrame.COLUMNS];
+        private final float[] carving = new float[TerrainFrame.COLUMNS];
+        private final float[] beds = new float[TerrainFrame.COLUMNS];
+    }
 
     private long seed;
     private int baseX, baseZ;
     private NoiseGenerator sampler;
+    private final RwgCells cells = new RwgCells();
+    private final Samples samples = new Samples();
     private CompletableFuture<Samples> pending;
 
     public static boolean mode() {
@@ -36,7 +45,7 @@ public class RwgNoise {
         return mode != null ? mode : NoiseGeneratorWrapper.useOpenSimplex;
     }
 
-    // RWG calls its noise factory inside superclass constructors, before subclass fields are assigned.
+    // RWG invokes its noise factory from superclass constructors before subclass fields are initialized.
     public static <T> T withMode(boolean simplex, Supplier<T> factory) {
         var previous = CONSTRUCTION_MODE.get();
         CONSTRUCTION_MODE.set(simplex);
@@ -80,29 +89,28 @@ public class RwgNoise {
         pending = null;
         if (sampler == null || seed != cell.getSeed() || useSimplex != (sampler instanceof OpenSimplexNoise)) {
             seed = cell.getSeed();
-            // NoiseSelector changes shared settings. Use a private, fixed implementation instead.
+            // Use a private noise generator with a fixed mode instead of NoiseSelector, which mutates shared state.
             sampler = fixed(seed, useSimplex);
         }
         baseX = chunkX << 4;
         baseZ = chunkZ << 4;
         try {
-            pending = submit(baseX, baseZ, seed, sampler, executor);
+            // Only one task writes to the sample arrays, and the server reads them only after the task completes.
+            pending = submit(baseX, baseZ, seed, sampler, cells, samples, executor);
         } catch (RejectedExecutionException ignored) {
-            // Encoding and delivery take precedence.
+            // Drop the prefetch if the executor is full so chunk encoding and delivery take priority.
         }
     }
 
-    private static CompletableFuture<Samples> submit(int x, int z, long seed, NoiseGenerator noise, Executor executor) {
-        return CompletableFuture.supplyAsync(() -> sample(x, z, seed, noise), executor);
+    private static CompletableFuture<Samples> submit(int x, int z, long seed, NoiseGenerator noise, RwgCells cells,
+        Samples samples, Executor executor) {
+        return CompletableFuture.supplyAsync(() -> sample(x, z, seed, noise, cells, samples), executor);
     }
 
-    private static Samples sample(int baseX, int baseZ, long seed, NoiseGenerator noise) {
-        var cell = new CellNoise(seed, (short) 0);
-        var offsets = new float[32];
-        var rivers = new float[TerrainFrame.COLUMNS];
-        var biomes = new float[TerrainFrame.COLUMNS];
-        var carving = new float[TerrainFrame.COLUMNS];
-        var beds = new float[TerrainFrame.COLUMNS];
+    private static Samples sample(int baseX, int baseZ, long seed, NoiseGenerator noise, RwgCells cells,
+        Samples samples) {
+        var offsets = samples.offsets;
+        var rivers = samples.rivers;
         for (int i = 0; i < 16; i++) {
             offsets[i] = noise.noise1((baseZ + i) / 240f) * 220f;
             offsets[16 + i] = noise.noise1((baseX + i) / 240f) * 220f;
@@ -112,17 +120,18 @@ public class RwgNoise {
                 int index = (x << 4) | z;
                 float u = baseX + x + offsets[z];
                 float v = baseZ + z + offsets[16 + x];
-                rivers[index] = cell.border(u / 1250D, v / 1250D, 50D / 300D, 1f);
+                double gap = cells.borderGap(seed, u / 1250D, v / 1250D);
+                rivers[index] = RwgCells.border(gap, 50D / 300D);
                 int worldX = baseX + x, worldZ = baseZ + z;
-                biomes[index] = noise.noise2(worldX / 15f, worldZ / 15f);
+                samples.biomes[index] = noise.noise2(worldX / 15f, worldZ / 15f);
                 if (rivers[index] < 0f) {
-                    carving[index] = cell.border(u / 1250D, v / 1250D, 50D / 1300D, 1f);
-                    beds[index] = 59f + noise.noise2(worldX / 12f, worldZ / 12f) * 2f
+                    samples.carving[index] = RwgCells.border(gap, 50D / 1300D);
+                    samples.beds[index] = 59f + noise.noise2(worldX / 12f, worldZ / 12f) * 2f
                         + noise.noise2(worldX / 8f, worldZ / 8f) * 1.5f;
                 }
             }
         }
-        return new Samples(offsets, rivers, biomes, carving, beds);
+        return samples;
     }
 
     private Samples ready() {
@@ -135,7 +144,7 @@ public class RwgNoise {
             || seed != cell.getSeed()
             || cell.getDistanceMethod() != 0) return null;
         var samples = ready();
-        // Match the actual warped coordinates before replacing the raw border calculation.
+        // Verify that the precomputed warped coordinates match the caller's inputs before reusing cached samples.
         return samples != null && x + samples.offsets[dz] == u && z + samples.offsets[16 + dx] == v ? samples : null;
     }
 
@@ -159,7 +168,8 @@ public class RwgNoise {
             return Float.NaN;
         int x = Math.round(u * 15f), z = Math.round(v * 15f);
         int dx = x - baseX, dz = z - baseZ;
-        // Near the world border several integer positions can map to the same noise input.
+        // Verify the exact floating-point ratio because near the world border multiple integer coordinates can round to
+        // the same input.
         if (((dx | dz) & ~15) != 0 || x / 15f != u || z / 15f != v) return Float.NaN;
         var samples = ready();
         return samples == null ? Float.NaN : samples.biomes[(dx << 4) | dz];

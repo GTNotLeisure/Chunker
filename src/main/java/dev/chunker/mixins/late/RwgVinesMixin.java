@@ -16,7 +16,7 @@ public abstract class RwgVinesMixin {
     @Inject(method = "hasMountainChainNearby", at = @At("HEAD"), cancellable = true, require = 0)
     private static void chunker$skipDryColumns(ChunkManagerRealistic manager, int x, int z,
         CallbackInfoReturnable<Boolean> callback) {
-        // A zero chance returns before the first random draw, regardless of nearby mountains.
+        // Skip the mountain check on dry columns because a zero vine chance returns before any RNG call regardless of nearby mountains.
         if (ChunkAccess.generating() && manager instanceof RwgRivers.Source source && source.chunker$dry(x, z))
             callback.setReturnValue(false);
     }

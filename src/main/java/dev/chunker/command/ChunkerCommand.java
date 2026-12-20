@@ -51,7 +51,10 @@ public class ChunkerCommand extends CommandBase {
         "tps",
         "performance",
         "auto",
+        "map",
         "trim");
+    private static final List<String> MAP_ACTIONS = List
+        .of("status", "on", "off", "operatorsOnly", "sendPerTick", "bytesPerTick", "refreshSeconds", "refreshPerTick");
     private static final List<String> TARGETED = List.of("world", "start", "pause", "continue", "cancel", "progress");
     private static final List<PerformanceOption> PERFORMANCE = List.of(
         new PerformanceOption("tpsProtection", TickPolicy::tpsProtection),
@@ -75,13 +78,7 @@ public class ChunkerCommand extends CommandBase {
         }
 
         private String parse(ICommandSender sender, String argument, TickPolicy policy) {
-            if (toggle()) {
-                return switch (argument.toLowerCase(Locale.ROOT)) {
-                    case "on", "true" -> "true";
-                    case "off", "false" -> "false";
-                    default -> throw new CommandException("chunker.performance.boolean", key);
-                };
-            }
+            if (toggle()) return parseToggle(key, argument);
             int value = parseIntBounded(sender, argument, min, max);
             if ("minTPS".equals(key) && value > policy.targetTPS()
                 || "targetTPS".equals(key) && value < policy.minTPS())
@@ -201,6 +198,7 @@ public class ChunkerCommand extends CommandBase {
                 }
             }
             case "auto" -> automatic(sender, args);
+            case "map" -> map(sender, args);
             case "tps", "performance" -> performance(sender, args);
             case "silent" -> {
                 Selections.require(args, 1, 2);
@@ -222,11 +220,54 @@ public class ChunkerCommand extends CommandBase {
             case "debug", "status" -> status(sender);
             case "trim" -> message(sender, "trim");
             case "help" -> {
-                for (String section : List.of("area", "tasks", "control", "terrain", "performance", "files"))
+                for (String section : List.of("area", "tasks", "control", "terrain", "map", "performance", "files"))
                     message(sender, "help." + section);
             }
             default -> throw Selections.usage();
         }
+    }
+
+    private static String parseToggle(String key, String argument) {
+        return switch (argument.toLowerCase(Locale.ROOT)) {
+            case "on", "true" -> "true";
+            case "off", "false" -> "false";
+            default -> throw new CommandException("chunker.performance.boolean", key);
+        };
+    }
+
+    private void map(ICommandSender sender, String[] args) {
+        if (args.length > 3) throw new WrongUsageException("chunker.map.usage");
+        String action = args.length == 1 ? "status"
+            : MAP_ACTIONS.stream()
+                .filter(name -> name.equalsIgnoreCase(args[1]))
+                .findFirst()
+                .orElseThrow(() -> new WrongUsageException("chunker.map.usage"));
+        if (args.length == 3) {
+            String value = switch (action) {
+                case "operatorsOnly" -> parseToggle(action, args[2]);
+                case "sendPerTick" -> Integer.toString(parseIntBounded(sender, args[2], 1, 128));
+                case "bytesPerTick" -> Integer.toString(parseIntBounded(sender, args[2], 4096, 1048576));
+                case "refreshSeconds" -> Integer.toString(parseIntBounded(sender, args[2], 0, 3600));
+                case "refreshPerTick" -> Integer.toString(parseIntBounded(sender, args[2], 1, 64));
+                default -> throw new WrongUsageException("chunker.map.usage");
+            };
+            runtime.configureMap(action, value);
+        } else if ("on".equals(action) || "off".equals(action)) {
+            runtime.configureMap("enabled", Boolean.toString("on".equals(action)));
+        }
+        var policy = runtime.settings()
+            .map();
+        message(
+            sender,
+            "map.status",
+            policy.enabled(),
+            policy.operatorsOnly(),
+            policy.sendPerTick(),
+            policy.bytesPerTick(),
+            policy.refreshSeconds(),
+            policy.refreshPerTick(),
+            runtime.mapPlayers(),
+            runtime.mapSent());
     }
 
     private void performance(ICommandSender sender, String[] args) {
@@ -289,7 +330,10 @@ public class ChunkerCommand extends CommandBase {
         select(sender.getCommandSenderName(), selection);
     }
 
-    /** Run a complete selection through the same authorization and confirmation as a chat command. */
+    /**
+     * Starts a complete selection using the same permission and confirmation checks as a chat
+     * command.
+     */
     public StartResult startSelection(ICommandSender sender, Selection selection) throws IOException {
         if (!canCommandSenderUseCommand(sender)) throw new CommandException("commands.generic.permission");
         return requestStart(sender, selection, false);
@@ -511,6 +555,19 @@ public class ChunkerCommand extends CommandBase {
         if (args.length == 1) {
             options.addAll(Selections.EDITS);
             options.addAll(ACTIONS);
+        } else if (key.equals("map")) {
+            if (args.length == 2) options.addAll(MAP_ACTIONS);
+            else if (args.length == 3) {
+                var policy = runtime.settings()
+                    .map();
+                if ("operatorsOnly".equalsIgnoreCase(args[1])) options.addAll(List.of("on", "off"));
+                else if ("sendPerTick".equalsIgnoreCase(args[1])) options.add(Integer.toString(policy.sendPerTick()));
+                else if ("bytesPerTick".equalsIgnoreCase(args[1])) options.add(Integer.toString(policy.bytesPerTick()));
+                else if ("refreshSeconds".equalsIgnoreCase(args[1]))
+                    options.add(Integer.toString(policy.refreshSeconds()));
+                else if ("refreshPerTick".equalsIgnoreCase(args[1]))
+                    options.add(Integer.toString(policy.refreshPerTick()));
+            }
         } else if (key.equals("tps") || key.equals("performance")) {
             for (var option : PERFORMANCE) {
                 if (args.length == 2) options.add(option.key());

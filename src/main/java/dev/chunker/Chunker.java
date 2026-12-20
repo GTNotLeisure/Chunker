@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.Objects;
 import java.util.Optional;
 
+import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.storage.SaveFormatOld;
 import net.minecraftforge.common.DimensionManager;
 
@@ -21,6 +22,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import dev.chunker.client.ClientTerrain;
 import dev.chunker.config.ChunkerConfig;
+import dev.chunker.network.MapNetwork;
 import dev.chunker.network.PanelNetwork;
 import dev.chunker.network.TerrainNetwork;
 import dev.chunker.network.WorldIdentityNetwork;
@@ -36,7 +38,7 @@ import dev.chunker.terrain.PreviewSources;
     acceptedMinecraftVersions = "[1.7.10]",
     guiFactory = "dev.chunker.client.ChunkerGuiFactory",
     acceptableRemoteVersions = "*",
-    dependencies = "required-after:gtnhlib@[0.11.58,);after:roxy;after:distanthorizons;after:rwg2")
+    dependencies = "required-after:gtnhlib@[0.11.58,);after:roxy;after:distanthorizons;after:rwg2;after:journeymap")
 public class Chunker {
 
     public static final String ID = "chunker";
@@ -53,6 +55,7 @@ public class Chunker {
     public void preInit(FMLPreInitializationEvent event) {
         config = ChunkerConfig.register();
         network = new TerrainNetwork();
+        MapNetwork.initialize();
         WorldIdentityNetwork.initialize();
         PanelNetwork.initialize();
     }
@@ -66,7 +69,7 @@ public class Chunker {
     @Mod.EventHandler
     public void beforeLoad(FMLServerAboutToStartEvent event) throws IOException {
         var host = event.getServer();
-        // Avoid opening a SaveHandler here. Its constructor writes session.lock.
+        // Avoid opening a SaveHandler here because its constructor immediately writes session.lock.
         if (host.getActiveAnvilConverter() instanceof SaveFormatOld saves && host.getFolderName() != null)
             lock = new WorldLock(new File(saves.savesDirectory, host.getFolderName()).toPath());
     }
@@ -75,7 +78,7 @@ public class Chunker {
     public void starting(FMLServerStartingEvent event) throws IOException {
         var root = Objects.requireNonNull(DimensionManager.getCurrentSaveRootDirectory())
             .toPath();
-        // A custom save provider may only reveal the actual directory after world creation.
+        // Custom save providers may only expose the real save directory after the world is created.
         if (lock == null || !lock.guards(root)) {
             try (var previous = lock) {
                 lock = new WorldLock(root);
@@ -104,7 +107,7 @@ public class Chunker {
     public void stopped(FMLServerStoppedEvent event) {
         WorldIdentityNetwork.close();
         try (var activeLock = lock; var activeServer = server) {
-            // Close tasks and workers before relinquishing the save lock, even on partial startup.
+            // Shut down tasks and workers before releasing the world lock, even if startup failed partway through.
         } catch (IOException error) {
             LOG.warn("Failed to close Chunker resources", error);
         } finally {
@@ -115,6 +118,10 @@ public class Chunker {
 
     public File configFile() {
         return config;
+    }
+
+    public void queued(Chunk chunk) {
+        if (server != null) server.queued(chunk);
     }
 
     public Optional<GenerationService> tasks() {

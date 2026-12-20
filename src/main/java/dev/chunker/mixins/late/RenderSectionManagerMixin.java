@@ -45,7 +45,7 @@ public abstract class RenderSectionManagerMixin implements NearTerrain.Visibilit
 
     @Unique
     private void chunker$collectDrawn() {
-        // Asynchronous visibility can run ahead of uploads. Occlude only geometry in this frame's draw list.
+        // Only treat sections in this frame's draw lists as occluders, since asynchronous visibility checks can outpace mesh uploads.
         var lists = ((RenderSectionManager) (Object) this).getRenderLists();
         if (lists == null) return;
         for (int region = 0; region < lists.getNumRegions(); region++) {

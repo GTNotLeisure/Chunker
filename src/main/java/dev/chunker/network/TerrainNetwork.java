@@ -26,7 +26,8 @@ public class TerrainNetwork {
     private final FMLEventChannel channel = NetworkRegistry.INSTANCE.newEventDrivenChannel(Protocol.CHANNEL);
     private final Map<NetworkManager, Updates> requests = new ConcurrentHashMap<>();
 
-    // Keep at most two requests. An acknowledgement may cover frames discarded at a briefly reduced radius.
+    // Retain both the smallest radius seen and the latest request so a temporary radius drop is
+    // processed before restoring the larger radius, accounting for any frames discarded during the drop.
     private record Updates(Request minimum, Request latest) {
 
         private Updates append(Updates incoming) {
@@ -56,7 +57,10 @@ public class TerrainNetwork {
             .set("REGISTER".equals(event.operation));
     }
 
-    /** Server-only installs must render command replies for players without the client language files. */
+    /**
+     * Returns whether the player's client has Chunker installed. Server-only installations use this
+     * to render command replies on the server for players without the client language files.
+     */
     public static boolean hasClient(EntityPlayerMP player) {
         if (player.playerNetServerHandler == null) return false;
         var connection = player.playerNetServerHandler.netManager;
@@ -82,7 +86,7 @@ public class TerrainNetwork {
         var updates = requests.remove(manager);
         if (updates == null) return null;
         if (updates.minimum() != updates.latest()) {
-            // Restore the latest radius next tick unless a newer request has already arrived.
+            // Re-queue the latest request for the next tick so the larger radius is restored unless a newer request arrives first.
             var latest = updates.latest();
             requests.putIfAbsent(manager, new Updates(latest, latest));
             if (!manager.isChannelOpen()) requests.remove(manager);

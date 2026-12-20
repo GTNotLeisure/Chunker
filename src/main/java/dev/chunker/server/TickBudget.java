@@ -21,7 +21,7 @@ public class TickBudget {
 
     public void begin() {
         started = System.nanoTime();
-        // Start-to-start intervals include server work outside the tick event handlers.
+        // Measure start-to-start intervals so the TPS calculation includes server work outside tick event handlers.
         long previous = starts[cursor];
         starts[cursor] = started;
         cursor = (cursor + 1) % starts.length;
@@ -76,7 +76,7 @@ public class TickBudget {
 
         double tick = policy.tickMillis();
         double target = Math.max(1, tick - policy.reserveMillis());
-        // Charge a spike once so a stale average cannot repeatedly reduce the allowance.
+        // Penalize a tick spike only when the current tick also exceeds the limit or target, so a stale average does not keep shrinking the allowance.
         if (duration > policy.msptLimit() || duration > target && average > target) {
             double reduction = Math.max(average - target, (duration - tick) / 4);
             allowance = Math.max(1, allowance - Math.min(4, reduction));

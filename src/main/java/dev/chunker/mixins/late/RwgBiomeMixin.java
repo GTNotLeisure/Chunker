@@ -11,12 +11,15 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+
 import dev.chunker.area.ChunkPos;
 import dev.chunker.integration.rwg.RwgCells;
 import dev.chunker.integration.rwg.RwgNoise;
 import dev.chunker.integration.rwg.RwgSurface;
 import dev.chunker.server.ChunkAccess;
 import dev.chunker.terrain.TerrainPreparation;
+import gnu.trove.map.hash.TLongObjectHashMap;
 import rwg2.biomes.realistic.RealisticBiomeBase;
 import rwg2.util.CellNoise;
 import rwg2.util.ContinentalNoise;
@@ -45,7 +48,7 @@ public abstract class RwgBiomeMixin implements RwgNoise.Source {
     @Unique
     private RwgCells chunker$cells;
 
-    // Detached samplers must not initialize saved data or change the live world's noise selector.
+    // Detached preview samplers must not initialize world save data or modify the live world's noise selector.
     @Redirect(
         method = "<init>(JZFF)V",
         at = @At(
@@ -95,14 +98,14 @@ public abstract class RwgBiomeMixin implements RwgNoise.Source {
     @Inject(method = "calculateRiver(IIFF[F)F", at = @At("HEAD"), require = 0)
     private void chunker$bed(int x, int z, float strength, float height, float[] sample,
         CallbackInfoReturnable<Float> callback) {
-        // The native method still applies the volcano adjustment and the final float blend.
+        // Pre-populate the river bed sample; RWG's method still applies volcano adjustments and the final blend.
         if (chunker$noise != null && strength < 0f
             && height > 59f
             && Float.isNaN(sample[2])
             && ChunkAccess.generating()) chunker$noise.riverBed(x, z, perlin, cell, sample);
     }
 
-    // The grid is enabled only after observing the native clear. A missing hook leaves it disabled.
+    // Enable the 8-block biome cache only after observing RWG clear its map, so a missing hook safely leaves caching disabled.
     @Inject(
         method = chunker$lookup,
         at = @At(value = "INVOKE", target = "Lgnu/trove/map/hash/TLongObjectHashMap;clear()V"),
@@ -120,21 +123,29 @@ public abstract class RwgBiomeMixin implements RwgNoise.Source {
         return ((x >> 3) & 31) | (((z >> 3) & 31) << 5);
     }
 
-    @Inject(method = chunker$lookup, at = @At("HEAD"), cancellable = true, require = 0)
-    private void chunker$reuse(int x, int z, CallbackInfoReturnable<RealisticBiomeBase> callback) {
-        if (((x | z) & 7) != 0 || chunker$grid == null || !ChunkAccess.generating()) return;
-        int slot = chunker$slot(x, z);
-        var biome = chunker$grid[slot];
-        if (biome != null && chunker$keys[slot] == ChunkPos.key(x, z)) callback.setReturnValue(biome);
+    // Redirect map.get instead of injecting at HEAD to avoid allocating a cancellable callback on every block lookup.
+    @Redirect(
+        method = chunker$lookup,
+        at = @At(value = "INVOKE", target = "Lgnu/trove/map/hash/TLongObjectHashMap;get(J)Ljava/lang/Object;"),
+        require = 0)
+    private Object chunker$reuse(TLongObjectHashMap<RealisticBiomeBase> map, long key, int x, int z) {
+        if (((x | z) & 7) == 0 && chunker$grid != null && ChunkAccess.generating()) {
+            int slot = chunker$slot(x, z);
+            var biome = chunker$grid[slot];
+            if (biome != null && chunker$keys[slot] == ChunkPos.key(x, z)) return biome;
+        }
+        return map.get(key);
     }
 
-    // Cache only results that RWG has written to both its biome and climate maps.
-    @Inject(method = chunker$lookup, at = @At("TAIL"), require = 0)
-    private void chunker$remember(int x, int z, CallbackInfoReturnable<RealisticBiomeBase> callback) {
-        if (((x | z) & 7) != 0 || chunker$grid == null || !ChunkAccess.generating()) return;
-        int slot = chunker$slot(x, z);
-        chunker$keys[slot] = ChunkPos.key(x, z);
-        chunker$grid[slot] = callback.getReturnValue();
+    // Cache results at TAIL so only entries RWG has already stored in both its biome and climate maps are cached.
+    @ModifyReturnValue(method = chunker$lookup, at = @At("TAIL"), require = 0)
+    private RealisticBiomeBase chunker$remember(RealisticBiomeBase biome, int x, int z) {
+        if (((x | z) & 7) == 0 && chunker$grid != null && ChunkAccess.generating()) {
+            int slot = chunker$slot(x, z);
+            chunker$keys[slot] = ChunkPos.key(x, z);
+            chunker$grid[slot] = biome;
+        }
+        return biome;
     }
 
     @Unique

@@ -74,7 +74,7 @@ public abstract class RwgLandformMixin implements TerrainPreparation {
             chunker$mode = mode;
             chunker$volcanoChance = ContinentalConfig.largeIslandVolcanoChance;
         }
-        // RWG validates full coordinates on every access. Each slot needs its own mutable sample.
+        // RWG checks exact coordinates on every access, so each chunk column slot needs its own mutable sample object.
         if (chunker$landforms != null) chunker$columns = chunker$landforms.take(x, z, chunker$columns);
         return RwgLandforms.column(chunker$columns, local, x, z);
     }

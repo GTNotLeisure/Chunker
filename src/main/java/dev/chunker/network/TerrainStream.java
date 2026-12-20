@@ -90,8 +90,8 @@ public class TerrainStream {
         int nextRadius = Math.min(maximum, radius);
         scan.center(x, z, nextRadius, real);
         if (centerX != x || centerZ != z || activeRadius != nextRadius) {
-            // Older receivers may acknowledge out-of-range frames without keeping them. Check the new center
-            // before retiring this tick's acknowledgements so a return flight can fill the skipped edge.
+            // Older clients may acknowledge out-of-range frames without storing them. Forget any in-flight
+            // or partially sent chunks outside the new bounds before pruning acknowledgements so they are re-sent if the player returns.
             for (var pos : inFlight) if (!scan.contains(pos)) scan.forget(pos);
             if (offset > 0) {
                 var partial = queue.getFirst()
@@ -136,7 +136,7 @@ public class TerrainStream {
     }
 
     public void reset() {
-        // The receiver expects the rest of any fragment that has already gone on the wire.
+        // Keep the head entry if it is mid-transmission, since the client expects the remaining fragments.
         while (queue.size() > (offset == 0 ? 0 : 1)) queue.removeLast();
         scan.clear();
         recent.clear();

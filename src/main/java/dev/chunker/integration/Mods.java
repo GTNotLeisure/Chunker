@@ -9,10 +9,16 @@ import cpw.mods.fml.common.Loader;
 public enum Mods implements IMod, ITargetMod {
 
     ROXY("roxy"),
+    JOURNEYMAP("journeymap"),
     DISTANT_HORIZONS("distanthorizons"),
     ANGELICA("angelica"),
+    APPLIED_ENERGISTICS("appliedenergistics2"),
+    HODGEPODGE("hodgepodge"),
+    POSTEA("postea"),
+    BIOMES_O_PLENTY("BiomesOPlenty"),
     NEB("neb"),
     RWG2("rwg2"),
+    VILLAGE_NAMES("VillageNames"),
     ET_FUTURUM("etfuturum"),
     ENDLESS_IDS("endlessids");
 

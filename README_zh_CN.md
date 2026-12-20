@@ -8,9 +8,11 @@ Chunker 是 [Chunky](https://github.com/pop4959/Chunky) 的 Minecraft Forge 1.7.
 
 - [安装说明](#安装说明)
 - [区块预生成](#区块预生成)
+- [JourneyMap](#journeymap)
 - [远景地形](#远景地形)
 - [命令参考](#命令参考)
 - [离线裁剪](#离线裁剪)
+- [区域文件无损压缩](#区域文件无损压缩)
 
 ### 安装说明
 
@@ -52,6 +54,25 @@ Chunker 依赖 Minecraft Forge `10.13.4.1614`、GTNHLib `0.11.58` 及以上版�
 ```
 
 每个维度同一时间仅支持运行一个任务。默认情况下，重新加载存档时此前处于运行状态的任务将自动恢复，而手动暂停的任务仍保持暂停状态；执行 `/chunker continue 0` 可恢复主世界任务。需要注意的是，Forge 在执行区块填充（Population）时可能会连带生成目标周边的邻近区块。
+
+### JourneyMap
+
+在客户端与服务端安装相同版本且支持地图同步的 Chunker，并在客户端安装 [JourneyMap Legacy](https://github.com/GTNewHorizons/journeymap-legacy)。JourneyMap 开始绘制后，地图同步会自动启动，不受远景开关和视距限制。Chunker 会扫描当前维度所有已保存且已完成填充的区块（含既有旧存档），随后持续同步新保存的区块，并追踪其他玩家或区块加载器保持加载的已填充区域内的地表变化。地图同步绝不会触发新区块生成或强制加载区块。
+
+白天与夜间图层均由 JourneyMap 的地表渲染器绘制，地下图层保持不变。在缺少邻区数据、透明层过深或方块依赖方块实体时，局部效果仍可能与实地探索略有差异。Chunker 会在 JourneyMap 世界目录下的 `chunker/DIM<维度>/` 中保存图块指纹，默认仅更新空白图块以及自上次 Chunker 绘制后像素未发生变化的图块，优先保留本地重绘结果。
+
+> **隐私提示：** 地图共享与接收均**默认开启**。联机玩家可查看所在维度的全部已映射地表，包括其他玩家的建筑及尚未保存的地表变化。如需保密，请在向他人开放存档前，于 `config/chunker.cfg` 中设置 `journeymap.enabled=false` 或 `journeymap.operatorsOnly=true`。关闭共享仅停止后续传输，客户端已接收的地图仍会保留。
+
+| 操作者 | 命令 | 效果 |
+| --- | --- | --- |
+| 主机或管理员 | `/chunker map status`、`/chunker map on`、`/chunker map off` | 查看订阅人数与已发送区块数，开启或关闭地图共享。 |
+| 主机或管理员 | `/chunker map operatorsOnly on` | 仅允许拥有 `/chunker` 执行权限的玩家接收地图；使用 `off` 恢复向所有人共享。 |
+| 主机或管理员 | `/chunker map sendPerTick 32`、`/chunker map bytesPerTick 65536` | 设置服务端每刻向每名玩家发送的上限：1–128 个区块、4,096–1,048,576 字节（示例为默认值）。 |
+| 主机或管理员 | `/chunker map refreshSeconds 10`、`/chunker map refreshPerTick 8` | 设置已加载区域的目标巡检间隔（1–3,600 秒；设为 `0` 关闭实时刷新）及全维度共享的每刻采样上限（1–64 个区块）。方块放置与破坏优先处理，TPS 保护可能使巡检延后。 |
+| 客户端 | `/chunkermap status`、`/chunkermap off`、`/chunkermap on` | 查看同步进度，或开关全局地图接收偏好（写入 `client.receiveMap`，对所有世界生效）。 |
+| 客户端 | `/chunkermap refresh off`、`/chunkermap refresh on` | 单独开关实时刷新，同时保留已保存区块的地图同步（`client.refreshMap`）。 |
+| 客户端 | `/chunkermap renderPerTick 32` | 设置客户端每刻处理的区块上限（1–128，对应 `client.renderPerTick`）。 |
+| 客户端 | `/chunkermap rescan`、`/chunkermap overwrite on` | 重新扫描当前维度。默认按图层保护已绘制区块；开启覆盖后会触发全新扫描。使用 `/chunkermap overwrite off` 恢复保护（`client.overwriteMap`）。 |
 
 ### 远景地形
 
@@ -109,6 +130,18 @@ java -jar chunker-1.0.0-trim.jar "World" --dimension 0 --center 0 0 --radius 204
 ```
 
 添加 `--inside` 参数可将裁剪目标反转为选区内部。确认预览统计无误后，再附加 `--apply` 参数写入修改。执行替换前，工具会自动将所有受影响的 `.mca` 区域文件完整备份至 `<存档目录>/chunker/backups/`。传入 `--help` 可查看按修改时间（`--older-than-days`）与玩家驻留刻数（`--inhabited`）筛选的完整参数说明。
+
+### 区域文件无损压缩
+
+在完全关闭游戏客户端与服务器后，可使用同一款 Java 25 离线工具估算指定维度可无损节省的磁盘空间（请将示例中的 JAR 文件名替换为实际下载的版本）：
+
+```text
+java -jar chunker-1.1.1-journeymap-trim.jar "World" --dimension 0 --compact
+```
+
+添加 `--apply` 参数后，仅会重写体积确实缩小的区域文件。无损压缩会完整保留所有区块数据与时间戳，回收空闲扇区，并对接近扇区边界的记录尝试更高压缩率的 zlib 压缩。每条重新压缩的记录都会经过解压校验，确保与原始 NBT 逐字节一致；超大区块则原样复制。`--compact` 不可与选区或删除参数混用。
+
+运行前请为暂存文件和备份预留足够的磁盘空间。工具汇报的节省量仅统计当前区域文件，`<存档目录>/chunker/backups/` 下的备份在移走或清理前仍会额外占用空间。在线区块生成将继续沿用服务端原有的压缩配置。
 
 ## 故障排查与支持
 

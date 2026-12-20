@@ -41,7 +41,7 @@ public class TerrainChunk extends Chunk {
 
     @Override
     public int getSavedLightValue(EnumSkyBlock kind, int x, int y, int z) {
-        // Detached snapshots have their own lighting. Reading them must not flush the live world's lighting queue.
+        // Detached terrain snapshots carry their own lighting, so avoid triggering lighting updates in the live world.
         boolean sky = kind == EnumSkyBlock.Sky;
         if (y < 0 || sky && worldObj.provider.hasNoSky) return 0;
         if (y >= 256) return sky ? 15 : 0;
@@ -65,7 +65,10 @@ public class TerrainChunk extends Chunk {
         return block == null ? Blocks.air : block;
     }
 
-    /** Roxy accesses a detached section through the normal block, metadata and light getters. */
+    /**
+     * Adapts a packed voxel section to ExtendedBlockStorage so Roxy can read detached block,
+     * metadata, and light data through standard chunk getters.
+     */
     private static class PackedSection extends ExtendedBlockStorage {
 
         private final long[] cells;
@@ -81,7 +84,7 @@ public class TerrainChunk extends Chunk {
 
         @Override
         public boolean isEmpty() {
-            // A section may carry nonuniform lighting even when it contains no solid blocks.
+            // Always report non-empty because a section can still contain nonuniform lighting without solid blocks.
             return false;
         }
 

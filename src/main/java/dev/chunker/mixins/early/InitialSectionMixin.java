@@ -21,12 +21,23 @@ public abstract class InitialSectionMixin implements InitialSection {
 
     @Override
     public boolean chunker$placeStone(int x, int y, int z) {
-        // An extended section may already contain a high ID with a zero low byte.
+        // Fall back if the section uses extended block IDs, since a high ID can have a zero low byte.
         if (blockMSBArray != null || blockLSBArray == null || Blocks.stone.getTickRandomly()) return false;
         int index = y << 8 | z << 4 | x;
         if (blockLSBArray[index] != 0) return false;
         blockLSBArray[index] = 1;
         blockRefCount++;
         return true;
+    }
+
+    @Override
+    public boolean chunker$mayContain(int id) {
+        // All supported block ID layouts store the low byte directly; a low-byte match falls back to the native lookup.
+        if (blockLSBArray == null || blockLSBArray.length != 4096) return true;
+        if (id > 255 && blockMSBArray == null) return false;
+        for (byte value : blockLSBArray) {
+            if (value == (byte) id) return true;
+        }
+        return false;
     }
 }

@@ -29,7 +29,7 @@ public class RwgPreview implements PreviewSource.Reusable {
     }
 
     private static boolean mode(ChunkManagerRealistic manager) {
-        // Fixed samplers retain their mode until restart. Dynamic samplers follow the live setting.
+        // Fixed samplers keep their initial noise mode until restart, while dynamic samplers follow the live setting.
         return manager instanceof RwgNoise.Source source ? source.chunker$simplex() : RwgNoise.mode();
     }
 

@@ -12,11 +12,32 @@ public enum Mixins implements IMixins {
         .setPhase(Phase.EARLY)),
     INITIAL_TERRAIN(new MixinBuilder().addCommonMixins("InitialSectionMixin", "InitialChunkMixin")
         .setPhase(Phase.EARLY)),
+    TILE_LOOKUP(new MixinBuilder().addCommonMixins("TileLookupMixin")
+        .setPhase(Phase.EARLY)),
+    ANVIL_STORAGE(new MixinBuilder().addCommonMixins("AnvilStorageMixin")
+        .setPhase(Phase.EARLY)),
     ORE_VEINS(new MixinBuilder().addCommonMixins("OreVeinMixin")
         .setPhase(Phase.EARLY)),
-    RWG_TERRAIN(new MixinBuilder().addCommonMixins("RwgTerrainMixin", "RwgLandformMixin", "RwgBiomeMixin")
-        .addRequiredMod(Mods.RWG2)
-        .setApplyIf(Mixins::supportsRwgTerrain)
+    CHUNK_LOOKUPS(new MixinBuilder().addCommonMixins("ChunkIndexMixin")
+        .addRequiredMod(Mods.HODGEPODGE)
+        .setApplyIf(() -> "2.7.227".equals(version(Mods.HODGEPODGE)))
+        .setPhase(Phase.LATE)),
+    BIOME_WEIGHTS(new MixinBuilder().addCommonMixins("BiomeWeightsMixin")
+        .addRequiredMod(Mods.BIOMES_O_PLENTY)
+        .setApplyIf(Mixins::supportsBiomeWeights)
+        .setPhase(Phase.LATE)),
+    COMPASS(new MixinBuilder().addCommonMixins("CompassScanMixin")
+        .addRequiredMod(Mods.APPLIED_ENERGISTICS)
+        .setApplyIf(() -> "rv3-beta-1104-GTNH".equals(version(Mods.APPLIED_ENERGISTICS)))
+        .setPhase(Phase.LATE)),
+    RWG_TERRAIN(
+        new MixinBuilder().addCommonMixins("RwgTerrainMixin", "RwgLandformMixin", "RwgBiomeMixin", "RwgRegionMixin")
+            .addRequiredMod(Mods.RWG2)
+            .setApplyIf(Mixins::supportsRwgTerrain)
+            .setPhase(Phase.LATE)),
+    VILLAGE_STRUCTURES(new MixinBuilder().addCommonMixins("StructureBufferMixin", "VillageBiomeMixin")
+        .addRequiredMod(Mods.VILLAGE_NAMES)
+        .setApplyIf(() -> "4.5.22-GTNH".equals(version(Mods.VILLAGE_NAMES)))
         .setPhase(Phase.LATE)),
     RWG_VINES(new MixinBuilder().addCommonMixins("RwgRiversMixin", "RwgVinesMixin")
         .addRequiredMod(Mods.RWG2)
@@ -40,6 +61,9 @@ public enum Mixins implements IMixins {
     DISTANT_HORIZONS(new MixinBuilder().addClientMixins("DistantGenerationMixin", "DistantWorldMixin")
         .addRequiredMod(Mods.DISTANT_HORIZONS)
         .setPhase(Phase.LATE)),
+    JOURNEYMAP(new MixinBuilder().addClientMixins("JourneyMapColorMixin")
+        .addRequiredMod(Mods.JOURNEYMAP)
+        .setPhase(Phase.LATE)),
     NEB_TRANSFER(new MixinBuilder().addClientMixins("PacketAggregatorMixin")
         .addRequiredMod(Mods.NEB)
         .setPhase(Phase.LATE));
@@ -50,15 +74,30 @@ public enum Mixins implements IMixins {
         this.builder = builder;
     }
 
-    private static boolean supportsRwgTerrain() {
+    private static String version(Mods target) {
         var mod = Loader.instance()
             .getIndexedModList()
-            .get(Mods.RWG2.getID());
-        if (mod == null) return false;
-        return switch (mod.getVersion()) {
+            .get(target.getID());
+        return mod == null ? "" : mod.getVersion();
+    }
+
+    private static boolean supportsRwgTerrain() {
+        return switch (version(Mods.RWG2)) {
             case "2.0.9", "2.0.10" -> true;
             default -> false;
         };
+    }
+
+    private static boolean supportsBiomeWeights() {
+        var mod = Loader.instance()
+            .getIndexedModList()
+            .get(Mods.BIOMES_O_PLENTY.getID());
+        // Check the exact JAR name because FML reports version 2.1.0 for multiple Biomes O' Plenty builds with different decorators.
+        return mod != null && "2.1.0".equals(mod.getVersion())
+            && mod.getSource() != null
+            && mod.getSource()
+                .getName()
+                .equals("BiomesOPlenty-1.7.10-2.1.0.2308-universal.jar");
     }
 
     @Override

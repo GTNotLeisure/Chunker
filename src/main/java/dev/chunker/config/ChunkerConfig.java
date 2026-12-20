@@ -23,6 +23,9 @@ public class ChunkerConfig {
     @Config.LangKey("chunker.config.terrain")
     private static final Terrain terrain = new Terrain();
 
+    @Config.LangKey("chunker.config.journeymap")
+    private static final JourneyMap journeymap = new JourneyMap();
+
     @Config.LangKey("chunker.config.performance")
     private static final Performance performance = new Performance();
 
@@ -41,6 +44,74 @@ public class ChunkerConfig {
         @Config.DefaultBoolean(false)
         @Config.Reloadable(Chunker.ID)
         private boolean receiveRemote;
+
+        @Config.LangKey("chunker.config.receiveMap")
+        @Config.Comment("Accept JourneyMap surface data from compatible servers and hosted worlds.")
+        @Config.DefaultBoolean(true)
+        @Config.Reloadable(Chunker.ID)
+        private boolean receiveMap;
+
+        @Config.LangKey("chunker.config.renderPerTick")
+        @Config.Comment("Maximum JourneyMap chunks processed per client tick.")
+        @Config.DefaultInt(32)
+        @Config.RangeInt(min = 1, max = 128)
+        @Config.Reloadable(Chunker.ID)
+        private int renderPerTick;
+
+        @Config.LangKey("chunker.config.overwriteMap")
+        @Config.Comment("Allow map scans and live updates to replace areas already mapped or changed by JourneyMap.")
+        @Config.DefaultBoolean(false)
+        @Config.Reloadable(Chunker.ID)
+        private boolean overwriteMap;
+
+        @Config.LangKey("chunker.config.refreshMap")
+        @Config.Comment("Accept ongoing surface updates for loaded areas. Disabling this still allows saved chunk scans.")
+        @Config.DefaultBoolean(true)
+        @Config.Reloadable(Chunker.ID)
+        private boolean refreshMap;
+    }
+
+    private static class JourneyMap {
+
+        @Config.LangKey("chunker.config.journeymap.enabled")
+        @Config.Comment("Share saved surfaces and loaded areas in each player's current dimension, including builds.")
+        @Config.DefaultBoolean(true)
+        @Config.Reloadable(Chunker.ID)
+        private boolean enabled;
+
+        @Config.LangKey("chunker.config.journeymap.operatorsOnly")
+        @Config.Comment("Restrict JourneyMap synchronization to players allowed to run /chunker.")
+        @Config.DefaultBoolean(false)
+        @Config.Reloadable(Chunker.ID)
+        private boolean operatorsOnly;
+
+        @Config.LangKey("chunker.config.journeymap.sendPerTick")
+        @Config.Comment("Maximum JourneyMap chunks sent per player per server tick.")
+        @Config.DefaultInt(32)
+        @Config.RangeInt(min = 1, max = 128)
+        @Config.Reloadable(Chunker.ID)
+        private int sendPerTick;
+
+        @Config.LangKey("chunker.config.journeymap.bytesPerTick")
+        @Config.Comment("Maximum JourneyMap payload bytes sent per player per server tick.")
+        @Config.DefaultInt(65536)
+        @Config.RangeInt(min = 4096, max = 1048576)
+        @Config.Reloadable(Chunker.ID)
+        private int bytesPerTick;
+
+        @Config.LangKey("chunker.config.journeymap.refreshSeconds")
+        @Config.Comment("Seconds between loaded surface scans. Set to zero to disable ongoing updates.")
+        @Config.DefaultInt(10)
+        @Config.RangeInt(min = 0, max = 3600)
+        @Config.Reloadable(Chunker.ID)
+        private int refreshSeconds;
+
+        @Config.LangKey("chunker.config.journeymap.refreshPerTick")
+        @Config.Comment("Maximum loaded chunks sampled per server tick across all dimensions.")
+        @Config.DefaultInt(8)
+        @Config.RangeInt(min = 1, max = 64)
+        @Config.Reloadable(Chunker.ID)
+        private int refreshPerTick;
     }
 
     private static class Terrain {
@@ -211,7 +282,18 @@ public class ChunkerConfig {
             network.queueSize,
             tasks.updateSeconds,
             tasks.resumeOnStart,
-            client.receiveRemote);
+            client.receiveRemote,
+            new MapPolicy(
+                journeymap.enabled,
+                journeymap.operatorsOnly,
+                journeymap.sendPerTick,
+                journeymap.bytesPerTick,
+                client.receiveMap,
+                client.renderPerTick,
+                client.overwriteMap,
+                journeymap.refreshSeconds,
+                journeymap.refreshPerTick,
+                client.refreshMap));
     }
 
     public static synchronized void save(File file, Map<String, Map<String, String>> edits) {
@@ -230,7 +312,7 @@ public class ChunkerConfig {
         var config = ConfigurationManager.getConfig(ChunkerConfig.class);
         if (!config.getConfigFile()
             .equals(file)) throw new IllegalArgumentException("Unexpected configuration " + file);
-        // Forge merges a reload into its cached categories. Deleted keys must return to their annotated defaults.
+        // Forge merges reloaded files into cached categories, so reset properties first so removed keys revert to defaults.
         if (!config.isChild) {
             for (var name : config.getCategoryNames()) {
                 config.getCategory(name)
@@ -239,7 +321,7 @@ public class ChunkerConfig {
             }
         }
         ConfigurationManager.reloadConfig(ChunkerConfig.class, Chunker.ID);
-        // GTNHLib's enum parser falls back to the default on invalid input. Unknown modes must disable streaming.
+        // GTNHLib's enum parser falls back to the default on invalid values, so keep mode as a string and disable streaming on unknown values.
         config.getCategory("terrain")
             .get("mode")
             .setValidValues(

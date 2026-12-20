@@ -23,6 +23,7 @@ import cpw.mods.fml.common.network.FMLNetworkEvent.CustomPacketRegistrationEvent
 import cpw.mods.fml.relauncher.Side;
 import dev.chunker.client.dh.DistantStorage;
 import dev.chunker.client.dh.DistantTerrain;
+import dev.chunker.client.map.ClientMaps;
 import dev.chunker.client.panel.PanelController;
 import dev.chunker.config.Settings;
 import dev.chunker.integration.Mods;
@@ -36,6 +37,7 @@ public class ClientTerrain extends CommandBase {
     private final Minecraft game = Minecraft.getMinecraft();
     private final TerrainNetwork network;
     private final File config;
+    private final ClientMaps maps;
     private Settings settings;
     private NetworkManager connection;
     private volatile NetworkManager advertised;
@@ -50,6 +52,7 @@ public class ClientTerrain extends CommandBase {
         this.network = network;
         this.config = config;
         this.settings = Settings.load(config);
+        maps = new ClientMaps(config, settings.map());
         network.registerClient(this);
         if (distant || Mods.ROXY.isModLoaded()) ClientWorldIdentity.initialize();
         FMLCommonHandler.instance()
@@ -64,7 +67,7 @@ public class ClientTerrain extends CommandBase {
         if (event.side != Side.CLIENT) return;
         var names = event.registrations;
         boolean register = "REGISTER".equals(event.operation);
-        // A complete FML handshake supersedes the previous backend's channel list.
+        // A full FML handshake resets the channel list from any previous backend server.
         boolean reset = register && names.contains("FML|HS") && names.contains("FML");
         if (register && names.contains(Protocol.CHANNEL)) advertised = event.manager;
         else if ((reset || names.contains(Protocol.CHANNEL)) && advertised == event.manager) advertised = null;
@@ -100,8 +103,12 @@ public class ClientTerrain extends CommandBase {
             connection = manager;
             enabled = null;
             retry = 0;
-            if (manager != null) settings = Settings.load(config);
+            if (manager != null) {
+                settings = Settings.load(config);
+                maps.configure(settings.map());
+            }
         }
+        maps.tick(manager);
         var renderer = renderer();
         if (sink != renderer) {
             if (session != null) stop(manager);
@@ -259,6 +266,7 @@ public class ClientTerrain extends CommandBase {
 
     public void reload() {
         var next = Settings.load(config);
+        maps.configure(next.map());
         if (settings.receiveRemote() != next.receiveRemote()) enabled = null;
         if (settings.queueSize() != next.queueSize() && session != null) stop(connection);
         settings = next;

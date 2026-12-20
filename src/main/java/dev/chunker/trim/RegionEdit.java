@@ -2,7 +2,6 @@ package dev.chunker.trim;
 
 import static dev.chunker.storage.Regions.HEADER;
 import static dev.chunker.storage.Regions.SECTOR;
-import static dev.chunker.storage.Regions.SLOTS;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -28,22 +27,19 @@ public record RegionEdit(Path file, long length, long modified, BitSet erase) {
         if (length < HEADER || length % SECTOR != 0 || length / SECTOR > 0x1000000L)
             throw new IOException("Invalid region size: " + path);
         var header = Regions.header(path);
-        var allocated = new BitSet();
-        allocated.set(0, 2);
+        int next = 2;
         var erase = new BitSet();
         try (var channel = FileChannel.open(path, StandardOpenOption.READ)) {
-            for (int slot = 0; slot < SLOTS; slot++) {
+            for (int slot : Regions.physicalOrder(header)) {
                 int address = header.getInt(4 * slot);
-                if (address == 0) continue;
                 int start = address >>> 8;
-                int count = address & 255;
-                if (count == 0 || start < 2
-                    || start + count > length / SECTOR
-                    || allocated.nextSetBit(start) >= 0 && allocated.nextSetBit(start) < start + count)
+                int count = Regions.sectors(channel, address);
+                if (count == 0 || start < next || start + count > length / SECTOR)
                     throw new IOException("Overlapping or invalid sectors: " + path);
-                allocated.set(start, start + count);
+                next = start + count;
                 var pos = Regions.position(region, slot);
                 if (!pos.valid()) throw new IOException("Invalid region coordinates: " + path);
+                if (options.compact()) continue;
                 if (options.area()
                     .contains(pos.x(), pos.z()) != options.inside()) continue;
                 long timestamp = Integer.toUnsignedLong(header.getInt(SECTOR + 4 * slot));
@@ -70,24 +66,16 @@ public record RegionEdit(Path file, long length, long modified, BitSet erase) {
             var output = FileChannel.open(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
             int sector = 2;
             output.position(HEADER);
-            for (int slot = 0; slot < SLOTS; slot++) {
+            for (int slot : Regions.physicalOrder(header)) {
                 int address = header.getInt(slot * 4);
-                if (address == 0) continue;
                 if (erase.get(slot)) {
                     header.putInt(slot * 4, 0);
                     header.putInt(SECTOR + slot * 4, 0);
                     continue;
                 }
-                int count = address & 255;
-                long offset = (long) (address >>> 8) * SECTOR;
-                long left = (long) count * SECTOR;
-                while (left > 0) {
-                    long copied = source.transferTo(offset, left, output);
-                    if (copied <= 0) throw new IOException("Could not copy sectors: " + file);
-                    offset += copied;
-                    left -= copied;
-                }
-                header.putInt(slot * 4, sector << 8 | count);
+                int count = Regions.sectors(source, address);
+                Regions.copy(source, output, address, count);
+                header.putInt(slot * 4, sector << 8 | Math.min(255, count));
                 sector += count;
             }
             output.position(0);

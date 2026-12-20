@@ -8,13 +8,18 @@ import java.util.Set;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.event.world.ChunkDataEvent;
 import net.minecraftforge.event.world.WorldEvent;
 
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent.Phase;
 import cpw.mods.fml.common.gameevent.TickEvent.ServerTickEvent;
+import dev.chunker.area.ChunkPos;
 import dev.chunker.command.ChunkerCommand;
 import dev.chunker.config.Settings;
 import dev.chunker.network.PanelNetwork;
@@ -28,6 +33,7 @@ public class ChunkerServer implements AutoCloseable {
     private final File config;
     private final ChunkAccess access = new ChunkAccess();
     private final TickBudget budget = new TickBudget();
+    private final ServerMaps maps = new ServerMaps();
     private final GenerationService tasks;
     private final ServerTerrain terrain;
     private final TerrainUpdates updates;
@@ -103,6 +109,19 @@ public class ChunkerServer implements AutoCloseable {
         return budget.tps();
     }
 
+    public int mapPlayers() {
+        return maps.players();
+    }
+
+    public long mapSent() {
+        return maps.sent();
+    }
+
+    public void configureMap(String key, String value) {
+        Settings.set(config, "journeymap", key, value);
+        reload();
+    }
+
     public void configure(String key, String value) {
         String category = switch (key) {
             case "updateSeconds" -> "tasks";
@@ -116,12 +135,42 @@ public class ChunkerServer implements AutoCloseable {
     public void reload() {
         settings = Settings.load(config);
         terrain.configure(settings);
+        maps.configure(
+            server.getConfigurationManager().playerEntityList,
+            settings.map(),
+            command::canCommandSenderUseCommand);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void saved(ChunkDataEvent.Save event) {
+        if (!(event.world instanceof WorldServer world) || !access.isOwnerThread()) return;
+        maps.saved(world, event.getChunk());
+    }
+
+    public void queued(Chunk chunk) {
+        if (chunk.worldObj instanceof WorldServer world && access.isOwnerThread()) maps.queued(world, chunk);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void placed(BlockEvent.PlaceEvent event) {
+        changed(event);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void broken(BlockEvent.BreakEvent event) {
+        changed(event);
+    }
+
+    private void changed(BlockEvent event) {
+        if (event.world instanceof WorldServer world && access.observingWorldChanges() && maps.players() > 0)
+            maps.changed(world, new ChunkPos(event.x >> 4, event.z >> 4));
     }
 
     @SubscribeEvent
     public void unload(WorldEvent.Unload event) {
         if (event.world instanceof WorldServer world) {
             revisit.remove(world);
+            maps.unload(world);
             terrain.unload(world);
         }
     }
@@ -139,6 +188,11 @@ public class ChunkerServer implements AutoCloseable {
             terrain.tick(server.getConfigurationManager().playerEntityList);
             tasks.maintain(settings.updateSeconds());
             budget.open(settings.performance());
+            maps.tick(
+                server.getConfigurationManager().playerEntityList,
+                settings.map(),
+                command::canCommandSenderUseCommand,
+                budget::available);
             if (!budget.available()) return;
             revisit.clear();
             try (var batch = access.beginBatch()) {
@@ -149,7 +203,7 @@ public class ChunkerServer implements AutoCloseable {
                     budget.used();
                 }
             }
-            // Stage reads for the next tick after this tick's ordered commits have finished.
+            // Prefetch reads for the next tick once this tick's ordered generation steps have completed.
             if (budget.canPrefetch()) {
                 terrain.prefetch();
                 for (var world : revisit) {
@@ -158,8 +212,7 @@ public class ChunkerServer implements AutoCloseable {
                     tasks.lookAhead(
                         world.provider.dimensionId,
                         settings.chunksPerTick(),
-                        pos -> access.reads()
-                            .request(world, pos));
+                        pos -> terrain.prefetchManual(world, pos));
                 }
             }
         } finally {
@@ -168,7 +221,9 @@ public class ChunkerServer implements AutoCloseable {
     }
 
     private boolean manualStep() {
-        return tasks.step(ChunkAccess::canGenerate, (dimension, pos) -> terrain.manual(dimension, pos, revisit::add));
+        return tasks.step(
+            ChunkAccess::canGenerate,
+            (dimension, pos) -> terrain.manual(dimension, pos, revisit::add, () -> tasks.following(dimension)));
     }
 
     @Override
@@ -180,7 +235,7 @@ public class ChunkerServer implements AutoCloseable {
         MinecraftForge.EVENT_BUS.unregister(access);
         MinecraftForge.EVENT_BUS.unregister(updates);
         PanelNetwork.clear();
-        try (terrain) {
+        try (terrain; maps) {
             tasks.close();
         }
     }

@@ -8,8 +8,9 @@ import java.util.regex.Pattern;
 import dev.chunker.area.Selection.Footprint;
 
 /**
- * Random-access adaptation of Chunky's traversal orders. A checkpoint is the next index, so resuming
- * a large selection never requires replaying the previous rows or retaining the whole area in memory.
+ * Random-access implementation of Chunky's chunk traversal orders. Checkpoints only store the next
+ * index, so resuming a large selection does not require replaying earlier positions or keeping the
+ * entire area in memory.
  */
 public interface Traversal extends AutoCloseable {
 
@@ -76,7 +77,7 @@ public interface Traversal extends AutoCloseable {
         };
     }
 
-    // Chunky's 64-chunk bands keep population work near recent chunks.
+    // Traverses outward in 64-chunk-wide bands so chunk population stays near recently generated chunks.
     private static ChunkPos ring(Footprint area, long index) {
         int completed = ((int) Math.sqrt(index) - 1) / 2;
         if (completed < 31) {
@@ -104,7 +105,7 @@ public interface Traversal extends AutoCloseable {
             area.z() + sign * ((int) (step / width) - inner));
     }
 
-    // Clip the first and last region on each axis. Interior regions use Hilbert order.
+    // Clips partial regions along the selection edges and traverses full interior regions in Hilbert order.
     private static ChunkPos region(int x0, int z0, int width, int height, long n) {
         int top = Math.max(z0, (z0 + (int) (n / width)) & ~31);
         int rows = Math.min(z0 + height - top, 32 - (top & 31));

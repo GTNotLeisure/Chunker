@@ -7,7 +7,7 @@ public class RwgMountains {
 
     private static final int WIDTH = 21;
     private static final int STEP = 8;
-    // The central sample lies at (8, 8) relative to the northwest block.
+    // Offset so the center sample of the grid sits at (8, 8) relative to the chunk's northwest corner.
     private static final int ORIGIN = STEP - (WIDTH / 2) * STEP;
     public static final int SAMPLES = WIDTH * WIDTH;
     private static final int RADIUS = 48;
@@ -37,7 +37,7 @@ public class RwgMountains {
     }
 
     public float influence(int x, int z) {
-        // The maximum weight is attained at the nearest grid point. All squared distances are exact integers.
+        // Find the nearest mountain sample to get the maximum weight; all squared distances are exact integers.
         int nearest = RANGE;
         for (int i = 0; i < count; i++) {
             int dx = sampleX[i] - x, dz = sampleZ[i] - z;

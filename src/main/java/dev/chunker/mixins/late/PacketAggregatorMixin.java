@@ -17,7 +17,7 @@ public abstract class PacketAggregatorMixin {
         at = @At(value = "INVOKE", target = "Lio/netty/channel/ChannelPromise;cancel(Z)Z"),
         require = 0)
     private boolean chunker$cancelOldPeerWrite(ChannelPromise promise, boolean interrupt) {
-        // Keep cancellation visible to the caller without routing it to FML as an I/O failure.
+        // Remove the exception-forwarding listener before cancelling so FML does not treat a cancelled write as a network I/O failure.
         promise.removeListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
         return promise.cancel(interrupt);
     }

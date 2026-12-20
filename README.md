@@ -8,9 +8,11 @@ Chunker is a backport of [Chunky](https://github.com/pop4959/Chunky) for Minecra
 
 - [Installation](#installation)
 - [Pre-generating Chunks](#pre-generating-chunks)
+- [JourneyMap](#journeymap)
 - [Distant Terrain](#distant-terrain)
 - [Command Reference](#command-reference)
 - [Offline Trimming](#offline-trimming)
+- [Lossless Region Compaction](#lossless-region-compaction)
 
 ### Installation
 
@@ -52,6 +54,25 @@ Open the control panel with `/chunkerpanel` or `/chunkerlod panel`, or assign a 
 ```
 
 Each dimension supports one active task at a time. Tasks that were running when the world closed resume automatically on startup by default, whereas manually paused tasks remain paused. Run `/chunker continue 0` to resume a paused Overworld task. Note that Forge chunk population may also generate adjacent border chunks around the selected targets.
+
+### JourneyMap
+
+Install the same map-capable Chunker build on both client and server, along with [JourneyMap Legacy](https://github.com/GTNewHorizons/journeymap-legacy) on the client. Map synchronization starts automatically once JourneyMap is active, independent of distant terrain settings. Chunker reads saved, populated chunks across the current dimension (including existing saves) and then watches for newly saved chunks. It also tracks surface changes in populated chunks kept loaded by other players or chunk loaders, without ever generating or force-loading chunks.
+
+Both day and night layers are drawn with JourneyMap's surface renderer, leaving underground layers untouched. Missing neighboring chunks, deep transparent layers, and blocks that rely on tile entities may still differ slightly from local exploration. Chunker stores tile fingerprints in the JourneyMap world directory under `chunker/DIM<id>/`. By default, it updates only blank tiles and tiles whose pixels still match its previous draw, giving local redraws priority.
+
+> **Privacy note:** Map sharing and reception are **enabled by default**. Connected players can see the entire mapped surface of their current dimension, including other players' builds and unsaved surface changes. Before opening a private world to other players, set `journeymap.enabled=false` or `journeymap.operatorsOnly=true` in `config/chunker.cfg`. Disabling sharing stops future transfers, while maps already received remain on clients.
+
+| Who | Command | Effect |
+| --- | --- | --- |
+| Host or operator | `/chunker map status`, `/chunker map on`, `/chunker map off` | View subscriber and transfer counts, enable map sharing, or disable it. |
+| Host or operator | `/chunker map operatorsOnly on` | Restrict map reception to players permitted to run `/chunker`. Use `off` to allow everyone again. |
+| Host or operator | `/chunker map sendPerTick 32`, `/chunker map bytesPerTick 65536` | Set per-player server tick limits: 1–128 chunks and 4,096–1,048,576 payload bytes (examples show defaults). |
+| Host or operator | `/chunker map refreshSeconds 10`, `/chunker map refreshPerTick 8` | Set the target interval between loaded-area scans (1–3,600 s; `0` disables live updates) and the shared sampling cap (1–64 chunks/tick). Block placement and breaking take priority; TPS protection may delay a scan. |
+| Client | `/chunkermap status`, `/chunkermap off`, `/chunkermap on` | Inspect sync progress or toggle map reception across all worlds (`client.receiveMap`). |
+| Client | `/chunkermap refresh off`, `/chunkermap refresh on` | Toggle live updates while keeping saved chunk synchronization enabled (`client.refreshMap`). |
+| Client | `/chunkermap renderPerTick 32` | Set the client processing limit to 1–128 chunks per tick (`client.renderPerTick`). |
+| Client | `/chunkermap rescan`, `/chunkermap overwrite on` | Rescan the current dimension. Already-mapped tiles are preserved per layer by default; enabling overwrite triggers a fresh scan. Restore protection with `/chunkermap overwrite off` (`client.overwriteMap`). |
 
 ### Distant Terrain
 
@@ -109,6 +130,18 @@ java -jar chunker-1.0.0-trim.jar "World" --dimension 0 --center 0 0 --radius 204
 ```
 
 Pass `--inside` to invert the selection and target chunks inside the specified region. Verify the dry-run summary before adding `--apply` to commit changes. Before replacing any region file, the tool backs up every affected `.mca` file to `<world>/chunker/backups/`. Execute with `--help` to inspect age (`--older-than-days`) and inhabited-time (`--inhabited`) filtering options.
+
+### Lossless Region Compaction
+
+With the client and server fully stopped, use the same Java 25 utility to estimate lossless space savings for a dimension (replace the JAR filename with the version you downloaded):
+
+```text
+java -jar chunker-1.1.1-journeymap-trim.jar "World" --dimension 0 --compact
+```
+
+Add `--apply` to rewrite only region files that shrink. Compaction preserves every chunk and timestamp, reclaims unused sectors, and retries zlib compression near sector boundaries. Every recompressed record is verified to decompress to the exact original NBT bytes, and oversized chunks are copied verbatim. Selection and deletion flags cannot be combined with `--compact`.
+
+Ensure sufficient free disk space for staging files and backups. Reported savings reflect the active region files only; backups stored under `<world>/chunker/backups/` consume additional space until moved or removed. Online chunk generation continues to use the server's normal compression settings.
 
 ## Troubleshooting & Support
 

@@ -67,7 +67,10 @@ public class DistantTerrain implements TerrainSink {
         }
     }
 
-    /** Called each client tick, including idle ticks after the last terrain packet. */
+    /**
+     * Checks whether this Distant Horizons sink is still valid for the active world and flushes any
+     * pending section batches. Called every client tick, including idle ticks after the last packet.
+     */
     public boolean valid(WorldClient world) {
         if (closed || world != this.world || current(world) != level) return false;
         long now = System.nanoTime();
@@ -89,7 +92,7 @@ public class DistantTerrain implements TerrainSink {
 
     @Override
     public boolean includeLoaded() {
-        // The native LIGHT pass can trail the first distant tiles by many seconds on new saves.
+        // Distant Horizons' native lighting pass can lag behind the first distant tiles by several seconds on new worlds.
         return true;
     }
 
@@ -100,7 +103,7 @@ public class DistantTerrain implements TerrainSink {
             .x(),
             z = frame.pos()
                 .z();
-        // A DH leaf section holds 4 x 4 chunks. Group adjacent updates before compression and skylight baking.
+        // Each Distant Horizons leaf section covers 4x4 chunks; batch adjacent updates before compressing and baking skylight.
         long key = DhSectionPos.encode(DhSectionPos.SECTION_BLOCK_DETAIL_LEVEL, x >> 2, z >> 2);
         var batch = batches.get(key);
         if (batch == null && batches.size() >= MAX_SECTIONS) return false;
@@ -108,7 +111,7 @@ public class DistantTerrain implements TerrainSink {
             batch = new Batch();
             batches.put(key, batch);
         }
-        // A late population update can fill the next batch without blocking unrelated sections.
+        // Allocate a fresh buffer so a late population update can start the next batch without stalling other sections.
         if (batch.data == null) {
             batch.data = FullDataSourceV2.createEmpty(key);
             batch.created = System.nanoTime();
@@ -158,7 +161,7 @@ public class DistantTerrain implements TerrainSink {
         }
 
         private boolean due(long now, boolean full) {
-            // Scattered save events rarely fill a leaf. Release their slots as soon as the queue fills.
+            // Scattered chunk saves rarely fill a full 4x4 section, so flush partial batches early when the queue is full.
             return data != null && available() && (full || mask == 0xFFFF || now - created >= MERGE_NANOS);
         }
 
@@ -167,7 +170,7 @@ public class DistantTerrain implements TerrainSink {
         }
 
         private void flush(IDhClientLevel level) {
-            // Serialize revisions for this key. An in-flight buffer belongs to DH until its callback runs.
+            // Send only one update at a time per section key; Distant Horizons owns the buffer until the async callback completes.
             var submitted = data;
             write = level.getFullDataProvider()
                 .updateDataSourceAsync(submitted)
