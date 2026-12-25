@@ -15,36 +15,30 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 
 import dev.chunker.area.ChunkPos;
+import dev.chunker.core.Mixins;
 import dev.chunker.terrain.MapSurface;
 import dev.chunker.terrain.TerrainFrame;
 import journeymap.client.JourneymapClient;
-import journeymap.client.data.DataCache;
 import journeymap.client.io.FileHandler;
-import journeymap.client.io.RegionImageHandler;
-import journeymap.client.model.MapType;
-import journeymap.client.model.RegionCoord;
-import journeymap.client.model.RegionImageSet;
 import journeymap.client.task.multi.TaskController;
 
-public class JourneyMapImages {
+public abstract class JourneyMapImages<K, R> implements MapImages {
 
     private static final int MAX_IMPORTED_REGIONS = 8;
     private final WorldClient world;
-    private final File directory;
+    protected final File directory;
+    protected final int dimension;
     private final String worldId;
-    private final MapOwnership ownership;
-    private final MapPainter painter;
+    protected final MapOwnership ownership;
     private final int[] pixels = new int[TerrainFrame.COLUMNS];
     private final ExecutorService executor;
-    private final MapType day;
-    private final MapType night;
-    private final ConcurrentMap<RegionImageSet.Key, RegionImageSet> cache;
-    private final LinkedHashMap<RegionImageSet.Key, RegionImageSet> imported = new LinkedHashMap<>(16, 0.75f, true);
-    private final Set<RegionImageSet> changed = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final ConcurrentMap<K, R> cache;
+    private final LinkedHashMap<K, R> imported = new LinkedHashMap<>(16, 0.75f, true);
+    private final Set<R> changed = Collections.newSetFromMap(new IdentityHashMap<>());
 
-    private JourneyMapImages(WorldClient world, File directory, ExecutorService executor) {
+    protected JourneyMapImages(WorldClient world, File directory, ExecutorService executor, ConcurrentMap<K, R> cache) {
         this.world = world;
-        painter = new MapPainter(world);
+        this.dimension = world.provider.dimensionId;
         this.directory = directory;
         ownership = new MapOwnership(
             directory.toPath()
@@ -53,14 +47,10 @@ public class JourneyMapImages {
         worldId = JourneymapClient.getInstance()
             .getCurrentWorldId();
         this.executor = executor;
-        day = MapType.day(world.provider.dimensionId);
-        night = MapType.night(world.provider.dimensionId);
-        cache = DataCache.instance()
-            .getRegionImageSets()
-            .asMap();
+        this.cache = cache;
     }
 
-    public static JourneyMapImages connect(Minecraft game) throws ReflectiveOperationException {
+    public static JourneyMapImages<?, ?> connect(Minecraft game) throws ReflectiveOperationException {
         var client = JourneymapClient.getInstance();
         if (game.theWorld == null || client == null || !client.isMapping()) return null;
         var directory = FileHandler.getJMWorldDir(game);
@@ -73,11 +63,13 @@ public class JourneyMapImages {
         executorField.setAccessible(true);
         var executor = (ExecutorService) executorField.get(controller);
         if (executor == null || executor.isShutdown()) return null;
-        return new JourneyMapImages(game.theWorld, directory, executor);
+        return Mixins.isJourneyMap6() ? new JourneyMap6Images(game.theWorld, directory, executor)
+            : new JourneyMap5Images(game.theWorld, directory, executor);
     }
 
+    @Override
     public boolean active(Minecraft game) {
-        return game.theWorld == world && world.provider.dimensionId == day.dimension
+        return game.theWorld == world && world.provider.dimensionId == dimension
             && !executor.isShutdown()
             && JourneymapClient.getInstance()
                 .isMapping()
@@ -91,6 +83,7 @@ public class JourneyMapImages {
      * Returns JourneyMap's task executor so all image reads and writes are serialized with
      * JourneyMap's own mapping tasks.
      */
+    @Override
     public ExecutorService executor() {
         return executor;
     }
@@ -99,15 +92,15 @@ public class JourneyMapImages {
         return world;
     }
 
+    @Override
     public BitSet missing(ChunkPos region, BitSet saved) {
         var result = (BitSet) saved.clone();
         if (result.isEmpty()) return result;
-        var coord = RegionCoord.fromRegionPos(directory, region.x(), region.z(), day.dimension);
-        var live = cache.get(RegionImageSet.Key.from(coord));
-        var daylight = read(live, coord, day);
-        if (daylight == null) return result;
-        var moonlight = read(live, coord, night);
-        if (moonlight == null) return result;
+        var live = cache.get(key(region.x(), region.z()));
+        var daylight = read(region, live, false);
+        if (!valid(daylight)) return result;
+        var moonlight = hasNight() ? read(region, live, true) : daylight;
+        if (!valid(moonlight)) return result;
         for (int index = saved.nextSetBit(0); index >= 0; index = saved.nextSetBit(index + 1)) {
             int x = (index & 31) << 4;
             int z = (index >> 5) << 4;
@@ -116,13 +109,30 @@ public class JourneyMapImages {
         return result;
     }
 
-    private static BufferedImage read(RegionImageSet live, RegionCoord coord, MapType layer) {
-        // Prefer in-memory pending edits when available; reading unloaded regions from disk avoids allocating permanent
-        // textures.
-        if (live != null && live.updatedSince(layer, 0)) return live.getImage(layer);
-        var file = RegionImageHandler.getRegionImageFile(coord, layer, false);
-        var image = RegionImageHandler.readRegionImage(file, true);
-        return image != null && image.getWidth() == 512 && image.getHeight() == 512 ? image : null;
+    private static boolean valid(BufferedImage image) {
+        return image != null && image.getWidth() == 512 && image.getHeight() == 512;
+    }
+
+    protected boolean hasNight() {
+        return true;
+    }
+
+    protected abstract K key(int regionX, int regionZ);
+
+    protected abstract R create(K key);
+
+    protected abstract BufferedImage read(ChunkPos region, R live, boolean night);
+
+    protected abstract BufferedImage image(R images, boolean night);
+
+    protected abstract void draw(R images, ChunkPos pos, MapSurface surface, boolean writeDay, boolean writeNight);
+
+    protected abstract void finishUpdates(R images);
+
+    protected abstract boolean retained(R images);
+
+    protected void beforeRemoval(R images) {
+        // JM5 saves all dirty layers in its synchronous cache removal listener.
     }
 
     private boolean painted(BufferedImage image, int x, int z) {
@@ -132,37 +142,29 @@ public class JourneyMapImages {
         return false;
     }
 
+    @Override
     public boolean paint(ChunkPos pos, MapSurface surface, boolean overwrite, boolean refresh) {
-        var coord = RegionCoord.fromChunkPos(directory, day, pos.x(), pos.z());
-        var images = region(RegionImageSet.Key.from(coord));
-        int x = coord.getXOffset(pos.x());
-        int z = coord.getZOffset(pos.z());
-        var daylight = images.getImage(day);
-        var moonlight = images.getImage(night);
+        var images = region(key(pos.x() >> 5, pos.z() >> 5));
+        int x = (pos.x() & 31) << 4;
+        int z = (pos.z() & 31) << 4;
+        var daylight = image(images, false);
+        var moonlight = hasNight() ? image(images, true) : null;
         boolean writeDay = overwrite || !painted(daylight, x, z)
             || refresh && ownership.mayRefresh(pos, false, daylight, x, z);
-        boolean writeNight = overwrite || !painted(moonlight, x, z)
-            || refresh && ownership.mayRefresh(pos, true, moonlight, x, z);
+        boolean writeNight = moonlight != null
+            && (overwrite || !painted(moonlight, x, z) || refresh && ownership.mayRefresh(pos, true, moonlight, x, z));
         if (!writeDay && !writeNight) return false;
-        var chunk = painter.render(pos, surface);
-        if (writeDay) {
-            images.setChunkImage(chunk, day, painter.day());
-            ownership.remember(pos, false, painter.day());
-        }
-        if (writeNight) {
-            images.setChunkImage(chunk, night, painter.night());
-            ownership.remember(pos, true, painter.night());
-        }
+        draw(images, pos, surface, writeDay, writeNight);
         changed.add(images);
         return true;
     }
 
-    private RegionImageSet region(RegionImageSet.Key key) {
+    private R region(K key) {
         var current = cache.get(key);
         var tracked = imported.get(key);
         if (tracked != null && tracked != current) imported.remove(key);
         if (current != null) return current;
-        var created = new RegionImageSet(key);
+        var created = create(key);
         var existing = cache.putIfAbsent(key, created);
         if (existing != null) return existing;
         imported.put(key, created);
@@ -178,23 +180,17 @@ public class JourneyMapImages {
         var images = oldest.getValue();
         entries.remove();
         if (cache.get(key) != images) return;
-        if (changed.remove(images)) images.finishChunkUpdates();
+        if (changed.remove(images)) finishUpdates(images);
         // Keep regions that are currently displayed or updated by JourneyMap itself under JourneyMap's own cache
         // management.
-        if (images.getHolder(day)
-            .getTexture()
-            .isBound()
-            || images.getHolder(night)
-                .getTexture()
-                .isBound()
-            || images.updatedSince(MapType.topo(day.dimension), 0)) return;
-        // Removing the entry triggers JourneyMap's removal listener, which saves dirty images before freeing their
-        // textures.
+        if (retained(images)) return;
+        beforeRemoval(images);
         cache.remove(key, images);
     }
 
+    @Override
     public void finish() {
-        for (var images : changed) images.finishChunkUpdates();
+        for (var images : changed) finishUpdates(images);
         changed.clear();
         ownership.flush();
     }

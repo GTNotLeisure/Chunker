@@ -8,11 +8,8 @@ import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.ChunkCoordIntPair;
-import net.minecraft.world.EnumSkyBlock;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.biome.BiomeGenBase;
-import net.minecraft.world.biome.WorldChunkManager;
-import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import dev.chunker.area.ChunkPos;
@@ -29,7 +26,7 @@ public class MapBlockAccess implements IBlockAccess {
     private final LinkedHashMap<Long, Samples> recent = new LinkedHashMap<>();
     private final ChunkMD[] nearby = new ChunkMD[9];
     private final Samples[] neighbors = new Samples[9];
-    private Snapshot chunk;
+    private SurfaceChunk chunk;
 
     private record Samples(short[] biomes, short[] heights) {}
 
@@ -57,7 +54,7 @@ public class MapBlockAccess implements IBlockAccess {
                 // Ignore unloaded neighbors because JourneyMap's chunk cache holds weak references.
             }
         }
-        chunk = new Snapshot(world, pos, surface);
+        chunk = new SurfaceChunk(world, pos, surface);
         var metadata = new Metadata(chunk, this);
         CURRENT.set(this);
         return metadata;
@@ -84,7 +81,12 @@ public class MapBlockAccess implements IBlockAccess {
             if (height == null) return;
             values[i] = height.shortValue();
         }
-        recent.put(ChunkPos.key(chunk.xPosition, chunk.zPosition), new Samples(chunk.surface.biomes(), values));
+        recent.put(
+            ChunkPos.key(chunk.xPosition, chunk.zPosition),
+            new Samples(
+                chunk.surface()
+                    .biomes(),
+                values));
         if (recent.size() > RECENT_CHUNKS) recent.remove(
             recent.keySet()
                 .iterator()
@@ -104,7 +106,8 @@ public class MapBlockAccess implements IBlockAccess {
     public int minimumHeight(int x, int z) {
         int i = index(x, z);
         int bottom = 0;
-        for (var layer : chunk.surface.layers()) {
+        for (var layer : chunk.surface()
+            .layers()) {
             if (layer == null || layer[i] == 0) break;
             bottom = TerrainFrame.minY(layer[i]);
         }
@@ -122,7 +125,9 @@ public class MapBlockAccess implements IBlockAccess {
 
     @Override
     public BiomeGenBase getBiomeGenForCoords(int x, int z) {
-        if (chunk.isAtLocation(x >> 4, z >> 4)) return biome(chunk.surface.biome(index(x, z)));
+        if (chunk.isAtLocation(x >> 4, z >> 4)) return biome(
+            chunk.surface()
+                .biome(index(x, z)));
         var neighbor = neighbor((x >> 4) - chunk.xPosition, (z >> 4) - chunk.zPosition);
         if (neighbor != null) return biome(neighbor.biomes()[index(x, z)] & 65535);
         var loaded = adjacent((x >> 4) - chunk.xPosition, (z >> 4) - chunk.zPosition);
@@ -132,7 +137,9 @@ public class MapBlockAccess implements IBlockAccess {
         // edge.
         int localX = Math.max(0, Math.min(15, x - (chunk.xPosition << 4)));
         int localZ = Math.max(0, Math.min(15, z - (chunk.zPosition << 4)));
-        return biome(chunk.surface.biome(index(localX, localZ)));
+        return biome(
+            chunk.surface()
+                .biome(index(localX, localZ)));
     }
 
     @Override
@@ -152,7 +159,8 @@ public class MapBlockAccess implements IBlockAccess {
 
     @Override
     public int getLightBrightnessForSkyBlocks(int x, int y, int z, int minimum) {
-        int light = chunk.isAtLocation(x >> 4, z >> 4) ? chunk.surface.light(index(x, z), y) : 0;
+        int light = chunk.isAtLocation(x >> 4, z >> 4) ? chunk.surface()
+            .light(index(x, z), y) : 0;
         return (chunk.worldObj.provider.hasNoSky ? 0 : 15 << 20) | (Math.max(light, minimum) << 4);
     }
 
@@ -186,7 +194,7 @@ public class MapBlockAccess implements IBlockAccess {
 
         private final MapBlockAccess access;
 
-        private Metadata(Snapshot chunk, MapBlockAccess access) {
+        private Metadata(SurfaceChunk chunk, MapBlockAccess access) {
             super(chunk, true);
             this.access = access;
         }
@@ -195,52 +203,6 @@ public class MapBlockAccess implements IBlockAccess {
         public int getLightOpacity(BlockMD material, int x, int y, int z) {
             return material.getBlock()
                 .getLightOpacity(access, toWorldX(x), y, toWorldZ(z));
-        }
-    }
-
-    private static class Snapshot extends Chunk {
-
-        private final MapSurface surface;
-
-        private Snapshot(WorldClient world, ChunkPos pos, MapSurface surface) {
-            super(world, pos.x(), pos.z());
-            this.surface = surface;
-        }
-
-        @Override
-        public Block getBlock(int x, int y, int z) {
-            long state = surface.state(index(x, z), y);
-            if (state == 0) return Blocks.air;
-            var block = Block.getBlockById(TerrainFrame.id(state));
-            return block == null ? Blocks.air : block;
-        }
-
-        @Override
-        public int getBlockMetadata(int x, int y, int z) {
-            return TerrainFrame.meta(surface.state(index(x, z), y));
-        }
-
-        @Override
-        public int getPrecipitationHeight(int x, int z) {
-            int i = index(x, z);
-            if (precipitationHeightMap[i] != -999) return precipitationHeightMap[i];
-            int top = surface.height(i);
-            for (int y = top; y > 0; y--) {
-                var material = getBlock(x, y, z).getMaterial();
-                if (material.blocksMovement() || material.isLiquid()) return precipitationHeightMap[i] = y + 1;
-            }
-            return precipitationHeightMap[i] = top;
-        }
-
-        @Override
-        public int getSavedLightValue(EnumSkyBlock kind, int x, int y, int z) {
-            if (kind == EnumSkyBlock.Sky) return worldObj.provider.hasNoSky ? 0 : 15;
-            return surface.light(index(x, z), y);
-        }
-
-        @Override
-        public BiomeGenBase getBiomeGenForWorldCoords(int x, int z, WorldChunkManager manager) {
-            return biome(surface.biome(index(x, z)));
         }
     }
 }

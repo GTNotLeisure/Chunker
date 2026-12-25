@@ -8,7 +8,7 @@ Chunker is a backport of [Chunky](https://github.com/pop4959/Chunky) for Minecra
 
 - [Installation](#installation)
 - [Pre-generating Chunks](#pre-generating-chunks)
-- [JourneyMap](#journeymap)
+- [Map Mods](#map-mods)
 - [Distant Terrain](#distant-terrain)
 - [Command Reference](#command-reference)
 - [Offline Trimming](#offline-trimming)
@@ -55,13 +55,17 @@ Open the control panel with `/chunkerpanel` or `/chunkerlod panel`, or assign a 
 
 Each dimension supports one active task at a time. Tasks that were running when the world closed resume automatically on startup by default, whereas manually paused tasks remain paused. Run `/chunker continue 0` to resume a paused Overworld task. Note that Forge chunk population may also generate adjacent border chunks around the selected targets.
 
-### JourneyMap
+### Map Mods
 
-Install the same map-capable Chunker build on both client and server, along with [JourneyMap Legacy](https://github.com/GTNewHorizons/journeymap-legacy) on the client. Map synchronization starts automatically once JourneyMap is active, independent of distant terrain settings. Chunker reads saved, populated chunks across the current dimension (including existing saves) and then watches for newly saved chunks. It also tracks surface changes in populated chunks kept loaded by other players or chunk loaders, without ever generating or force-loading chunks.
+Install the same Chunker build on both ends. Clients can use any of the map mods below. Multiple maps share one surface stream. Configure access, reception, overwrite and rate limits under **Mods → Chunker → Config → Map Mods** or the `maps` section of `config/chunker.cfg`. Earlier map settings are not migrated automatically.
 
-Both day and night layers are drawn with JourneyMap's surface renderer, leaving underground layers untouched. Missing neighboring chunks, deep transparent layers, and blocks that rely on tile entities may still differ slightly from local exploration. Chunker stores tile fingerprints in the JourneyMap world directory under `chunker/DIM<id>/`. By default, it updates only blank tiles and tiles whose pixels still match its previous draw, giving local redraws priority.
+- **JourneyMap 5 or 6** uses the matching native surface renderer. Install one major version. Day and night tiles are protected separately by default.
+- **Wayfarer's Map** uses its native 2D surface and biome scanner. Cave and 3D layers stay untouched.
+- **Xaero's World Map** imports tiles into the active writable surface map. **Xaero's Minimap** reuses World Map data when enabled. Standalone Minimap fills nearby blank areas with map colors and keeps a local window in memory.
 
-> **Privacy note:** Map sharing and reception are **enabled by default**. Connected players can see the entire mapped surface of their current dimension, including other players' builds and unsaved surface changes. Before opening a private world to other players, set `journeymap.enabled=false` or `journeymap.operatorsOnly=true` in `config/chunker.cfg`. Disabling sharing stops future transfers, while maps already received remain on clients.
+Map sharing runs independently of distant terrain. The host scans saved, populated chunks in the current dimension, including old saves and pregenerated areas. Newly saved chunks and surface changes in loaded areas follow automatically. Sharing never generates or force-loads chunks. Missing neighbors, deep transparent layers and tile entity textures can affect the result.
+
+> **Privacy note:** Map sharing and reception are **enabled by default**. Connected players can see the entire mapped surface of their current dimension, including other players' builds and unsaved surface changes. Before opening a private world to other players, set `maps.enabled=false` or `maps.operatorsOnly=true` in `config/chunker.cfg`. Disabling sharing stops future transfers, while maps already received remain on clients.
 
 | Who | Command | Effect |
 | --- | --- | --- |
@@ -69,10 +73,10 @@ Both day and night layers are drawn with JourneyMap's surface renderer, leaving 
 | Host or operator | `/chunker map operatorsOnly on` | Restrict map reception to players permitted to run `/chunker`. Use `off` to allow everyone again. |
 | Host or operator | `/chunker map sendPerTick 32`, `/chunker map bytesPerTick 65536` | Set per-player server tick limits: 1–128 chunks and 4,096–1,048,576 payload bytes (examples show defaults). |
 | Host or operator | `/chunker map refreshSeconds 10`, `/chunker map refreshPerTick 8` | Set the target interval between loaded-area scans (1–3,600 s; `0` disables live updates) and the shared sampling cap (1–64 chunks/tick). Block placement and breaking take priority; TPS protection may delay a scan. |
-| Client | `/chunkermap status`, `/chunkermap off`, `/chunkermap on` | Inspect sync progress or toggle map reception across all worlds (`client.receiveMap`). |
-| Client | `/chunkermap refresh off`, `/chunkermap refresh on` | Toggle live updates while keeping saved chunk synchronization enabled (`client.refreshMap`). |
-| Client | `/chunkermap renderPerTick 32` | Set the client processing limit to 1–128 chunks per tick (`client.renderPerTick`). |
-| Client | `/chunkermap rescan`, `/chunkermap overwrite on` | Rescan the current dimension. Already-mapped tiles are preserved per layer by default; enabling overwrite triggers a fresh scan. Restore protection with `/chunkermap overwrite off` (`client.overwriteMap`). |
+| Client | `/chunkermap status`, `/chunkermap off`, `/chunkermap on` | Inspect sync progress or toggle map reception across all worlds (`maps.receiveMap`). |
+| Client | `/chunkermap refresh off`, `/chunkermap refresh on` | Toggle live updates while keeping saved chunk synchronization enabled (`maps.refreshMap`). |
+| Client | `/chunkermap renderPerTick 32` | Set the client processing limit to 1–128 chunks per tick (`maps.renderPerTick`). |
+| Client | `/chunkermap rescan`, `/chunkermap overwrite on` | Rescan the current dimension. Already-mapped tiles are preserved per layer by default; enabling overwrite triggers a fresh scan. Restore protection with `/chunkermap overwrite off` (`maps.overwriteMap`). |
 
 ### Distant Terrain
 

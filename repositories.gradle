@@ -1,5 +1,14 @@
 // The GTNH 1.7.10 port also publishes its API with the loader-specific release on GitHub.
 repositories {
+    mavenLocal()
+    maven {
+        url = uri("https://jitpack.io")
+    }
+    maven {
+        name = 'JourneyMap Maven'
+        url = uri('https://maven.blamejared.com')
+        content { includeGroup('info.journeymap') }
+    }
     exclusiveContent {
         forRepository {
             ivy {

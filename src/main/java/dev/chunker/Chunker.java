@@ -38,7 +38,8 @@ import dev.chunker.terrain.PreviewSources;
     acceptedMinecraftVersions = "[1.7.10]",
     guiFactory = "dev.chunker.client.ChunkerGuiFactory",
     acceptableRemoteVersions = "*",
-    dependencies = "required-after:gtnhlib@[0.11.58,);after:roxy;after:distanthorizons;after:rwg2;after:journeymap")
+    dependencies = "required-after:gtnhlib@[0.11.58,);after:roxy;after:distanthorizons;after:rwg2;after:journeymap"
+        + ";after:wayfarmap;after:XaeroWorldMap;after:XaeroMinimap")
 public class Chunker {
 
     public static final String ID = "chunker";

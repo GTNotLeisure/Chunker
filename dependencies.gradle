@@ -1,5 +1,10 @@
 dependencies {
     compileOnly(rfg.deobf("curse.maven:journeymap-32274:8879293"))
+    compileOnly("info.journeymap:journeymap-api-forge:1.7.10-2.0.0") { transitive = false }
+    compileOnly(rfg.deobf("maven.modrinth:journeymap:1.7.10-6.0.8+forge"))
+    compileOnly(rfg.deobf("maven.modrinth:xaeros-minimap:21.10.44_Forge_1.7.10"))
+    compileOnly(rfg.deobf("maven.modrinth:xaeros-world-map:1.14.1.33_Forge_1.7.10"))
+    compileOnly("com.github.evgengoldwar:Wayfarer-s-Map:0.0.29:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:DistantHorizons:3.4.1.1-GTNH:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:Angelica:2.2.46:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:Postea:1.2.9:dev") { transitive = false }

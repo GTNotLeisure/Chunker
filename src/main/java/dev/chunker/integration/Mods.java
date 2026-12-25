@@ -10,6 +10,9 @@ public enum Mods implements IMod, ITargetMod {
 
     ROXY("roxy"),
     JOURNEYMAP("journeymap"),
+    WAYFARER("wayfarmap"),
+    XAERO_WORLD_MAP("XaeroWorldMap"),
+    XAERO_MINIMAP("XaeroMinimap"),
     DISTANT_HORIZONS("distanthorizons"),
     ANGELICA("angelica"),
     APPLIED_ENERGISTICS("appliedenergistics2"),

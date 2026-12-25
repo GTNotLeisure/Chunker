@@ -63,6 +63,16 @@ public enum Mixins implements IMixins {
         .setPhase(Phase.LATE)),
     JOURNEYMAP(new MixinBuilder().addClientMixins("JourneyMapColorMixin")
         .addRequiredMod(Mods.JOURNEYMAP)
+        .setApplyIf(() -> !isJourneyMap6())
+        .setPhase(Phase.LATE)),
+    WAYFARER(new MixinBuilder().addClientMixins("WayfarerColorMixin")
+        .addRequiredMod(Mods.WAYFARER)
+        .setPhase(Phase.LATE)),
+    XAERO_WORLD_MAP(new MixinBuilder().addClientMixins("XaeroMapProcessorMixin")
+        .addRequiredMod(Mods.XAERO_WORLD_MAP)
+        .setPhase(Phase.LATE)),
+    XAERO_MINIMAP(new MixinBuilder().addClientMixins("XaeroMinimapMixin")
+        .addRequiredMod(Mods.XAERO_MINIMAP)
         .setPhase(Phase.LATE)),
     NEB_TRANSFER(new MixinBuilder().addClientMixins("PacketAggregatorMixin")
         .addRequiredMod(Mods.NEB)
@@ -79,6 +89,11 @@ public enum Mixins implements IMixins {
             .getIndexedModList()
             .get(target.getID());
         return mod == null ? "" : mod.getVersion();
+    }
+
+    public static boolean isJourneyMap6() {
+        var version = version(Mods.JOURNEYMAP);
+        return version.startsWith("6.") || version.contains("-6.");
     }
 
     private static boolean supportsRwgTerrain() {

@@ -108,7 +108,7 @@ public class ServerMaps implements AutoCloseable {
                 return;
             } catch (ExecutionException | RuntimeException | LinkageError error) {
                 stop(connection);
-                Chunker.LOG.warn("Stopping JourneyMap synchronization", error);
+                Chunker.LOG.warn("Stopping map synchronization", error);
                 if (stream != null) deny(player, stream.session());
             }
         }

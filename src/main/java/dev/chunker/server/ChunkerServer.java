@@ -118,7 +118,7 @@ public class ChunkerServer implements AutoCloseable {
     }
 
     public void configureMap(String key, String value) {
-        Settings.set(config, "journeymap", key, value);
+        Settings.set(config, "maps", key, value);
         reload();
     }
 

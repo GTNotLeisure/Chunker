@@ -8,7 +8,7 @@ Chunker 是 [Chunky](https://github.com/pop4959/Chunky) 的 Minecraft Forge 1.7.
 
 - [安装说明](#安装说明)
 - [区块预生成](#区块预生成)
-- [JourneyMap](#journeymap)
+- [地图类模组](#地图类模组)
 - [远景地形](#远景地形)
 - [命令参考](#命令参考)
 - [离线裁剪](#离线裁剪)
@@ -55,13 +55,17 @@ Chunker 依赖 Minecraft Forge `10.13.4.1614`、GTNHLib `0.11.58` 及以上版�
 
 每个维度同一时间仅支持运行一个任务。默认情况下，重新加载存档时此前处于运行状态的任务将自动恢复，而手动暂停的任务仍保持暂停状态；执行 `/chunker continue 0` 可恢复主世界任务。需要注意的是，Forge 在执行区块填充（Population）时可能会连带生成目标周边的邻近区块。
 
-### JourneyMap
+### 地图类模组
 
-在客户端与服务端安装相同版本且支持地图同步的 Chunker，并在客户端安装 [JourneyMap Legacy](https://github.com/GTNewHorizons/journeymap-legacy)。JourneyMap 开始绘制后，地图同步会自动启动，不受远景开关和视距限制。Chunker 会扫描当前维度所有已保存且已完成填充的区块（含既有旧存档），随后持续同步新保存的区块，并追踪其他玩家或区块加载器保持加载的已填充区域内的地表变化。地图同步绝不会触发新区块生成或强制加载区块。
+在客户端和服务端安装相同版本的 Chunker。客户端可安装以下任意地图类模组，多个模组合装时共用一次地表传输。在 **模组 → Chunker → 配置 → 地图类模组** 或 `config/chunker.cfg` 的 `maps` 分组设置共享权限、接收、覆盖和限速。旧版地图配置不会自动迁移。
 
-白天与夜间图层均由 JourneyMap 的地表渲染器绘制，地下图层保持不变。在缺少邻区数据、透明层过深或方块依赖方块实体时，局部效果仍可能与实地探索略有差异。Chunker 会在 JourneyMap 世界目录下的 `chunker/DIM<维度>/` 中保存图块指纹，默认仅更新空白图块以及自上次 Chunker 绘制后像素未发生变化的图块，优先保留本地重绘结果。
+- **JourneyMap 5 或 6** 使用对应版本的原生地表渲染器。两代选装其一，默认分别保护昼夜图层。
+- **Wayfarer’s Map** 使用原生二维扫描器绘制地表和生物群系。地下与三维图层不参与同步。
+- **Xaero’s World Map** 写入当前可写的地表地图。**Xaero’s Minimap** 启用世界地图数据时直接复用它，独立运行时用地图色补全玩家附近的空白地表，不建立全维度存档。
 
-> **隐私提示：** 地图共享与接收均**默认开启**。联机玩家可查看所在维度的全部已映射地表，包括其他玩家的建筑及尚未保存的地表变化。如需保密，请在向他人开放存档前，于 `config/chunker.cfg` 中设置 `journeymap.enabled=false` 或 `journeymap.operatorsOnly=true`。关闭共享仅停止后续传输，客户端已接收的地图仍会保留。
+同步独立于远景接收。主机扫描当前维度已保存且已填充的区块，包括旧存档和预生成区域，并持续推送新保存区块和已加载区域的地表变化。地图同步不会生成或强制加载区块。邻区缺失、深层透明方块或依赖方块实体的材质可能影响外观。
+
+> **隐私提示：** 地图共享与接收均**默认开启**。联机玩家可查看所在维度的全部已映射地表，包括其他玩家的建筑及尚未保存的地表变化。如需保密，请在向他人开放存档前，于 `config/chunker.cfg` 中设置 `maps.enabled=false` 或 `maps.operatorsOnly=true`。关闭共享仅停止后续传输，客户端已接收的地图仍会保留。
 
 | 操作者 | 命令 | 效果 |
 | --- | --- | --- |
@@ -69,10 +73,10 @@ Chunker 依赖 Minecraft Forge `10.13.4.1614`、GTNHLib `0.11.58` 及以上版�
 | 主机或管理员 | `/chunker map operatorsOnly on` | 仅允许拥有 `/chunker` 执行权限的玩家接收地图；使用 `off` 恢复向所有人共享。 |
 | 主机或管理员 | `/chunker map sendPerTick 32`、`/chunker map bytesPerTick 65536` | 设置服务端每刻向每名玩家发送的上限：1–128 个区块、4,096–1,048,576 字节（示例为默认值）。 |
 | 主机或管理员 | `/chunker map refreshSeconds 10`、`/chunker map refreshPerTick 8` | 设置已加载区域的目标巡检间隔（1–3,600 秒；设为 `0` 关闭实时刷新）及全维度共享的每刻采样上限（1–64 个区块）。方块放置与破坏优先处理，TPS 保护可能使巡检延后。 |
-| 客户端 | `/chunkermap status`、`/chunkermap off`、`/chunkermap on` | 查看同步进度，或开关全局地图接收偏好（写入 `client.receiveMap`，对所有世界生效）。 |
-| 客户端 | `/chunkermap refresh off`、`/chunkermap refresh on` | 单独开关实时刷新，同时保留已保存区块的地图同步（`client.refreshMap`）。 |
-| 客户端 | `/chunkermap renderPerTick 32` | 设置客户端每刻处理的区块上限（1–128，对应 `client.renderPerTick`）。 |
-| 客户端 | `/chunkermap rescan`、`/chunkermap overwrite on` | 重新扫描当前维度。默认按图层保护已绘制区块；开启覆盖后会触发全新扫描。使用 `/chunkermap overwrite off` 恢复保护（`client.overwriteMap`）。 |
+| 客户端 | `/chunkermap status`、`/chunkermap off`、`/chunkermap on` | 查看同步进度，或开关全局地图接收偏好（写入 `maps.receiveMap`，对所有世界生效）。 |
+| 客户端 | `/chunkermap refresh off`、`/chunkermap refresh on` | 单独开关实时刷新，同时保留已保存区块的地图同步（`maps.refreshMap`）。 |
+| 客户端 | `/chunkermap renderPerTick 32` | 设置客户端每刻处理的区块上限（1–128，对应 `maps.renderPerTick`）。 |
+| 客户端 | `/chunkermap rescan`、`/chunkermap overwrite on` | 重新扫描当前维度。默认按图层保护已绘制区块；开启覆盖后会触发全新扫描。使用 `/chunkermap overwrite off` 恢复保护（`maps.overwriteMap`）。 |
 
 ### 远景地形
 

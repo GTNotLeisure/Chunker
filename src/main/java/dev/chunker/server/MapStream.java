@@ -196,9 +196,15 @@ public class MapStream implements AutoCloseable {
             ready.removeFirst();
         }
         if (wanted != null) schedule(policy);
-        else if (reading.isEmpty() && offered == null
-            && ready.isEmpty()
-            && remaining >= MapPacket.HEADER + Regions.SLOTS / 8) offer(player, tick);
+        // Request the next saved region while the last batches are still in flight. Live changes and IDLE
+        // must stay behind queued reads so a stale surface cannot overtake a save.
+        if (offered == null && remaining >= MapPacket.HEADER + Regions.SLOTS / 8) {
+            if (wanted == null && reading.isEmpty() && ready.isEmpty()) offer(player, tick);
+            else if (!live && changes.isEmpty() && regions != null && !rescan) {
+                if (indexing == null && !regions.isEmpty()) indexNext();
+                if (wanted == null && indexing != null && indexing.isDone()) offer(player, tick);
+            }
+        }
         return sent - before;
     }
 
@@ -227,7 +233,8 @@ public class MapStream implements AutoCloseable {
             batch.add(Regions.position(wanted.pos(), index));
             index = slots.nextSetBit(index + 1);
         }
-        var result = reader.submit(() -> reader.read(world, loader, batch, live, () -> !closed));
+        boolean savedAgain = live;
+        var result = reader.submit(() -> reader.read(world, loader, batch, savedAgain, () -> !closed));
         if (result == null) return 0;
         reading.addLast(new Batch(batch.size(), result));
         pending += batch.size();
@@ -243,14 +250,7 @@ public class MapStream implements AutoCloseable {
             regions = listing.get();
             listing = null;
         }
-        if (indexing != null) {
-            if (!indexing.isDone()) return;
-            offered = indexing.get();
-            indexing = null;
-            preferLive = true;
-            live = false;
-            attempt = 0;
-        } else if (changeReady(tick)) {
+        if (changeReady(tick)) {
             var entry = changes.pollFirstEntry();
             offered = new Region(
                 entry.getKey(),
@@ -260,10 +260,15 @@ public class MapStream implements AutoCloseable {
             live = true;
             attempt = entry.getValue()
                 .attempt();
+        } else if (indexing != null) {
+            if (!indexing.isDone()) return;
+            offered = indexing.get();
+            indexing = null;
+            preferLive = true;
+            live = false;
+            attempt = 0;
         } else if (!regions.isEmpty()) {
-            var next = regions.getFirst();
-            indexing = reader.submit(() -> reader.index(directory, next));
-            if (indexing != null) regions.removeFirst();
+            indexNext();
             return;
         } else if (rescan) {
             rescan = false;
@@ -293,8 +298,14 @@ public class MapStream implements AutoCloseable {
                     .toByteArray()));
     }
 
+    private void indexNext() {
+        var next = regions.getFirst();
+        indexing = reader.submit(() -> reader.index(directory, next));
+        if (indexing != null) regions.removeFirst();
+    }
+
     private boolean changeReady(int tick) {
-        return !changes.isEmpty() && (preferLive || regions.isEmpty())
+        return !changes.isEmpty() && (preferLive || regions.isEmpty() && indexing == null)
             && tick - changes.firstEntry()
                 .getValue()
                 .ready() >= 0;

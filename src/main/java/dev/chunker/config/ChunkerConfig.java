@@ -23,8 +23,8 @@ public class ChunkerConfig {
     @Config.LangKey("chunker.config.terrain")
     private static final Terrain terrain = new Terrain();
 
-    @Config.LangKey("chunker.config.journeymap")
-    private static final JourneyMap journeymap = new JourneyMap();
+    @Config.LangKey("chunker.config.maps")
+    private static final Maps maps = new Maps();
 
     @Config.LangKey("chunker.config.performance")
     private static final Performance performance = new Performance();
@@ -44,22 +44,25 @@ public class ChunkerConfig {
         @Config.DefaultBoolean(false)
         @Config.Reloadable(Chunker.ID)
         private boolean receiveRemote;
+    }
+
+    private static class Maps {
 
         @Config.LangKey("chunker.config.receiveMap")
-        @Config.Comment("Accept JourneyMap surface data from compatible servers and hosted worlds.")
+        @Config.Comment("Accept surface data for supported map mods from compatible servers and hosted worlds.")
         @Config.DefaultBoolean(true)
         @Config.Reloadable(Chunker.ID)
         private boolean receiveMap;
 
         @Config.LangKey("chunker.config.renderPerTick")
-        @Config.Comment("Maximum JourneyMap chunks processed per client tick.")
+        @Config.Comment("Maximum map chunks processed per client tick.")
         @Config.DefaultInt(32)
         @Config.RangeInt(min = 1, max = 128)
         @Config.Reloadable(Chunker.ID)
         private int renderPerTick;
 
         @Config.LangKey("chunker.config.overwriteMap")
-        @Config.Comment("Allow map scans and live updates to replace areas already mapped or changed by JourneyMap.")
+        @Config.Comment("Allow map scans and live updates to replace areas already mapped or changed by map mods.")
         @Config.DefaultBoolean(false)
         @Config.Reloadable(Chunker.ID)
         private boolean overwriteMap;
@@ -69,44 +72,41 @@ public class ChunkerConfig {
         @Config.DefaultBoolean(true)
         @Config.Reloadable(Chunker.ID)
         private boolean refreshMap;
-    }
 
-    private static class JourneyMap {
-
-        @Config.LangKey("chunker.config.journeymap.enabled")
+        @Config.LangKey("chunker.config.maps.enabled")
         @Config.Comment("Share saved surfaces and loaded areas in each player's current dimension, including builds.")
         @Config.DefaultBoolean(true)
         @Config.Reloadable(Chunker.ID)
         private boolean enabled;
 
-        @Config.LangKey("chunker.config.journeymap.operatorsOnly")
-        @Config.Comment("Restrict JourneyMap synchronization to players allowed to run /chunker.")
+        @Config.LangKey("chunker.config.maps.operatorsOnly")
+        @Config.Comment("Restrict map synchronization to players allowed to run /chunker.")
         @Config.DefaultBoolean(false)
         @Config.Reloadable(Chunker.ID)
         private boolean operatorsOnly;
 
-        @Config.LangKey("chunker.config.journeymap.sendPerTick")
-        @Config.Comment("Maximum JourneyMap chunks sent per player per server tick.")
+        @Config.LangKey("chunker.config.maps.sendPerTick")
+        @Config.Comment("Maximum map chunks sent per player per server tick.")
         @Config.DefaultInt(32)
         @Config.RangeInt(min = 1, max = 128)
         @Config.Reloadable(Chunker.ID)
         private int sendPerTick;
 
-        @Config.LangKey("chunker.config.journeymap.bytesPerTick")
-        @Config.Comment("Maximum JourneyMap payload bytes sent per player per server tick.")
+        @Config.LangKey("chunker.config.maps.bytesPerTick")
+        @Config.Comment("Maximum map payload bytes sent per player per server tick.")
         @Config.DefaultInt(65536)
         @Config.RangeInt(min = 4096, max = 1048576)
         @Config.Reloadable(Chunker.ID)
         private int bytesPerTick;
 
-        @Config.LangKey("chunker.config.journeymap.refreshSeconds")
+        @Config.LangKey("chunker.config.maps.refreshSeconds")
         @Config.Comment("Seconds between loaded surface scans. Set to zero to disable ongoing updates.")
         @Config.DefaultInt(10)
         @Config.RangeInt(min = 0, max = 3600)
         @Config.Reloadable(Chunker.ID)
         private int refreshSeconds;
 
-        @Config.LangKey("chunker.config.journeymap.refreshPerTick")
+        @Config.LangKey("chunker.config.maps.refreshPerTick")
         @Config.Comment("Maximum loaded chunks sampled per server tick across all dimensions.")
         @Config.DefaultInt(8)
         @Config.RangeInt(min = 1, max = 64)
@@ -284,16 +284,16 @@ public class ChunkerConfig {
             tasks.resumeOnStart,
             client.receiveRemote,
             new MapPolicy(
-                journeymap.enabled,
-                journeymap.operatorsOnly,
-                journeymap.sendPerTick,
-                journeymap.bytesPerTick,
-                client.receiveMap,
-                client.renderPerTick,
-                client.overwriteMap,
-                journeymap.refreshSeconds,
-                journeymap.refreshPerTick,
-                client.refreshMap));
+                maps.enabled,
+                maps.operatorsOnly,
+                maps.sendPerTick,
+                maps.bytesPerTick,
+                maps.receiveMap,
+                maps.renderPerTick,
+                maps.overwriteMap,
+                maps.refreshSeconds,
+                maps.refreshPerTick,
+                maps.refreshMap));
     }
 
     public static synchronized void save(File file, Map<String, Map<String, String>> edits) {
