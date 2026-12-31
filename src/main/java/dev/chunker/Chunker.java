@@ -36,6 +36,7 @@ import dev.chunker.network.WorldIdentityNetwork;
 import dev.chunker.server.ChunkerServer;
 import dev.chunker.storage.WorldLock;
 import dev.chunker.task.GenerationService;
+import dev.chunker.terrain.MapPlanning;
 import dev.chunker.terrain.PreviewSources;
 
 @Mod(
@@ -70,6 +71,7 @@ public class Chunker {
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
+        if (Mixins.supportsRwgTerrain()) MapPlanning.references();
         if (BuriedLight.supported()) LightSources.plans();
         if (Mixins.supportsGeodes()) GeodePlanning.planes();
         if (Mixins.supportsOreLayers()) OreLayers.series();
