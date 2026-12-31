@@ -55,7 +55,7 @@ public enum Mixins implements IMixins {
             "DecoratorReadsMixin")
         .addRequiredMod(Mods.BIOMES_O_PLENTY)
         .setPhase(Phase.LATE)),
-    COMPASS(new MixinBuilder().addCommonMixins("CompassScanMixin")
+    COMPASS(new MixinBuilder().addCommonMixins("CompassScanMixin", "MeteorNameMixin")
         .addRequiredMod(Mods.APPLIED_ENERGISTICS)
         .setApplyIf(() -> "rv3-beta-1104-GTNH".equals(version(Mods.APPLIED_ENERGISTICS)))
         .setPhase(Phase.LATE)),
