@@ -33,8 +33,7 @@ public abstract class PlantOffsetsMixin {
         return batch == null ? height : batch.grassStart(world, x, height, z);
     }
 
-    // Ordinary air cannot support a vanilla mushroom. Reject only that case before the light read
-    // drains pending updates. Other substrates retain the native mycelium, podzol and Forge checks.
+    // Air cannot support a vanilla mushroom. Reject it before the light read drains pending updates.
     @Redirect(
         method = "generate",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/block/Block;canBlockStay(Lnet/minecraft/world/World;III)Z"),

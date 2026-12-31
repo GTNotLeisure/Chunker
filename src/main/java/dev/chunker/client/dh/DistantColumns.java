@@ -68,7 +68,6 @@ public class DistantColumns {
             var points = target.getColumnAtRelPos(x, z);
             points.clear();
             for (int top = HEIGHT; top > 0;) {
-                // Skip uniform air at the top and solid stone at the bottom instead of iterating over all 256 blocks.
                 int bottom = Math.min(top - 1, airStart);
                 long state = column[bottom] >>> 8;
                 while (bottom > stoneEnd && (column[bottom - 1] >>> 8) == state) bottom--;
@@ -90,8 +89,7 @@ public class DistantColumns {
     private void indexDetails(long[] details) {
         Arrays.fill(first, -1);
         if (details == null) return;
-        // Insert in reverse so traversing the linked list preserves the original overlay order of leaves, trunks, and
-        // surface blocks.
+        // Prepend spans in reverse to preserve overlay order.
         for (int i = details.length - 1; i >= 0; i--) {
             int index = (int) details[i] & 255;
             next[i] = first[index];

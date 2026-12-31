@@ -134,7 +134,6 @@ public class MinimapImages implements MapImages {
             this.levels = levels;
             caveLevel = -1;
             setHasSomething(true);
-            // Let the next successful local scan take precedence as soon as the chunk loads.
             setSuccess(pixels.overwrite());
             for (int i = 0; i < pixels.colors().length; i++) {
                 int x = i & 15, z = i >> 4;

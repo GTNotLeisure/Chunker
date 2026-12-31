@@ -171,8 +171,6 @@ public class ServerTerrain implements AutoCloseable {
                 entry -> !entry.getKey()
                     .isChannelOpen() || entry.getValue()
                         .expired(tick));
-        // Invalidate stale preview samplers before draining streams so an outdated noise configuration cannot send old
-        // previews.
         samplers.entrySet()
             .removeIf(entry -> {
                 var world = entry.getKey();
@@ -268,8 +266,7 @@ public class ServerTerrain implements AutoCloseable {
         if (failedTerrain.contains(source.getClass())) return;
         try {
             var provider = world.theChunkProviderServer;
-            // During population, prepare missing corners in the same order as ChunkAccess.load.
-            // Last-minute river work and single-slot providers still favor the southeast corner.
+            // Match the corner order in ChunkAccess.load. Single-slot providers still favor the southeast corner.
             int remaining = WORKERS > 1 && access.generating(world) && provider.getClass() == ChunkProviderServer.class
                 ? Math.min(2, source.terrainWindow())
                 : 1;
@@ -294,7 +291,6 @@ public class ServerTerrain implements AutoCloseable {
     }
 
     public void preparePopulation(WorldServer world, int chunkX, int chunkZ) {
-        // Skip optional preparation work while workers are busy encoding frames for delivery.
         if (workers.getQueue()
             .size() >= WORKERS) return;
         var manager = world.getWorldChunkManager();
@@ -437,10 +433,7 @@ public class ServerTerrain implements AutoCloseable {
         manual(dimension, pos, ignored -> {});
     }
 
-    /**
-     * Generates or loads a chunk for a manual task, invoking {@code diskHit} only when an already
-     * populated chunk was read from disk to justify prefetching the next band.
-     */
+    /** Only populated disk hits invoke {@code diskHit} to prefetch the next band. */
     public void manual(int dimension, ChunkPos pos, Consumer<WorldServer> diskHit) {
         manual(dimension, pos, diskHit, () -> null);
     }
@@ -454,7 +447,6 @@ public class ServerTerrain implements AutoCloseable {
         var interrupted = access.interruptedAt(dimension);
         if (interrupted != null) throw new IllegalStateException("Previous generation failed near " + interrupted);
         Chunk chunk;
-        // Re-check whether any viewer needs this chunk, as players may have moved or subscribed since prefetching.
         boolean capture = needsFrame(dimension, pos);
         try {
             var world = ChunkAccess.loadWorld(dimension);
@@ -478,7 +470,6 @@ public class ServerTerrain implements AutoCloseable {
             throw new UncheckedIOException(error);
         }
         if (!capture) return;
-        // Force a refresh for viewers in this dimension so the newly populated chunk replaces any earlier preview.
         for (var viewer : viewers) {
             if (viewer.stream()
                 .dimension() == dimension)
@@ -522,10 +513,7 @@ public class ServerTerrain implements AutoCloseable {
         return false;
     }
 
-    /**
-     * Prepares a terrain frame for the given chunk, completing all world, block, and chunk provider
-     * access on the server thread before handing encoding off to a worker.
-     */
+    /** Finish all world and provider access on the server before handing the frame to a worker. */
     private void prepare(WorldServer world, TerrainStream stream, ChunkPos pos) throws IOException {
         int dimension = stream.dimension();
         var scan = stream.scan();
@@ -575,7 +563,6 @@ public class ServerTerrain implements AutoCloseable {
     private CompletableFuture<EncodedFrame> sample(WorldServer world, int dimension, ChunkPos pos) {
         var cache = samplers.computeIfAbsent(world, current -> new PreviewCache(sources.create(current, WORKERS)));
         var source = cache.source;
-        // Preview sampling only runs after access.read finds nothing, so saved or loaded chunks always take priority.
         if (source instanceof PreviewSource.Reusable reusable)
             return cache.reuse(pos, () -> submit(() -> reusable.sample(dimension, pos), true));
         if (source instanceof PreviewSource.Detached detached)
@@ -597,17 +584,12 @@ public class ServerTerrain implements AutoCloseable {
                 if (preview) previews.incrementAndGet();
                 return encoded;
             } catch (IOException | RuntimeException | LinkageError error) {
-                // Swallow per-frame errors and return null so one failed sample does not break an active subscription.
                 report(error);
                 return null;
             }
         }, workers);
     }
 
-    /**
-     * Distributes a single shared encoded frame to all matching viewers in the order scheduled on
-     * the server thread.
-     */
     private void distribute(int dim, ChunkPos pos, Supplier<CompletableFuture<EncodedFrame>> producer) {
         CompletableFuture<EncodedFrame> encoded = null;
         for (var viewer : viewers) {

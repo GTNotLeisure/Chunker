@@ -6,10 +6,7 @@ public interface TerrainSink extends AutoCloseable {
 
     int distance();
 
-    /**
-     * Returns whether the server should also send chunks within the vanilla loaded view while the
-     * integrated distant renderer is still building its own data.
-     */
+    /** Request loaded chunks while the distant renderer builds its own data. */
     default boolean includeLoaded() {
         return false;
     }

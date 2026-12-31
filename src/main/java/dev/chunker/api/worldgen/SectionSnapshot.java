@@ -7,10 +7,7 @@ import net.minecraft.world.chunk.Chunk;
 import dev.chunker.integration.SectionStorage;
 import dev.chunker.server.ChunkAccess;
 
-/**
- * Detached 16-cube of numeric block states. Local X, Y and Z are in [0, 15]. Numeric IDs are
- * specific to the running registry. The snapshot has no access to a world, blocks or tile entities.
- */
+/** Local coordinates range from 0 to 15. Numeric IDs belong to the current registry. */
 public class SectionSnapshot {
 
     private final int chunkX, layer, chunkZ;

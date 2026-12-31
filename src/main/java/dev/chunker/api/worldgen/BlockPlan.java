@@ -9,10 +9,7 @@ import net.minecraft.world.chunk.Chunk;
 
 import dev.chunker.server.ChunkAccess;
 
-/**
- * An immutable ordered list of candidate writes. A generator validates current blocks and invokes
- * native placement in its own Forge callback. Repeated writes to a cell retain their original order.
- */
+/** Keep repeated writes in order. Validate and apply each candidate in the Forge callback. */
 public class BlockPlan {
 
     @FunctionalInterface

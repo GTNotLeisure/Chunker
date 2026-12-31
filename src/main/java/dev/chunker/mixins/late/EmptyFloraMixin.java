@@ -22,8 +22,7 @@ public abstract class EmptyFloraMixin {
     @Shadow
     private int groupCount;
 
-    // BOP tests the counter before drawing any offsets. Resume at the first candidate that
-    // might call a block, load a chunk or place a plant, keeping the original loop body intact.
+    // BOP checks the counter before rolling offsets. Resume before any possible callback or chunk load.
     @ModifyVariable(method = "func_76484_a", at = @At("LOAD"), index = 6, require = 0)
     private int chunker$floraIndex(int index, World world, Random random, int x, int y, int z) {
         if (!getClass().equals(EmptyFloraMixin.class)) return index;

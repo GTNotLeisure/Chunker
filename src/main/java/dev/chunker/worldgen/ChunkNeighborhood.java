@@ -4,10 +4,6 @@ import dev.chunker.api.worldgen.ChunkPyramid;
 import dev.chunker.api.worldgen.ChunkStatus;
 import dev.chunker.area.ChunkPos;
 
-/**
- * Project the feature halo onto Forge's positive population offset. The other half of the
- * logical region is available to detached planners only. Loaded terrain needs no new corners.
- */
 public class ChunkNeighborhood {
 
     public static final ChunkNeighborhood GENERATE = new ChunkNeighborhood(ChunkPyramid.GENERATION);
@@ -17,6 +13,7 @@ public class ChunkNeighborhood {
     private final int count;
 
     private ChunkNeighborhood(ChunkPyramid pyramid) {
+        // Forge populates toward positive X and Z, so only the southeast corners need loading.
         width = 1 + pyramid.radius(ChunkStatus.FEATURES, ChunkStatus.TERRAIN);
         count = width * width;
     }

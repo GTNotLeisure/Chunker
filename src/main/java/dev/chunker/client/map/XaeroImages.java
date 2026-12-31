@@ -156,7 +156,6 @@ public class XaeroImages implements MapImages {
                         region.setChunk(x, z, group);
                     }
                     group.setTile(pos.x() & 3, pos.z() & 3, tile);
-                    // Coalesce all changes in this 4x4 group into one native texture upload on Xaero's render pass.
                     group.setToUpdateBuffers(true);
                 }
                 if (previous != null) processor.getTilePool()
@@ -187,7 +186,6 @@ public class XaeroImages implements MapImages {
         return tile;
     }
 
-    // Work directly on compressed runs so water depth and biome tints do not require a live world chunk.
     private void sample(MapBlock pixel, MapSurface surface, int index, int x, int z, int biome) {
         var writer = processor.getMapWriter();
         var colors = writer.getColorTypeCache();

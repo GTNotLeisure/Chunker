@@ -53,8 +53,7 @@ public abstract class CaveBiomeMixin implements MapCandidates.Cave, CavePath.Car
         return foundTop;
     }
 
-    // Capture the native cursor before each bounding box. A missing hook invalidates the
-    // path at the first unmatched ocean query. No world or block data enters the worker.
+    // A missed capture invalidates the path at the first unmatched ocean check.
     @Inject(
         method = "func_151541_a",
         at = @At(
@@ -92,8 +91,7 @@ public abstract class CaveBiomeMixin implements MapCandidates.Cave, CavePath.Car
         return previous;
     }
 
-    // Forge checks the top block and digs it separately. Both calls ask for the same biome at
-    // every Y in the column. RWG resolves markers here that need not match the painted biome.
+    // Forge's top and dig hooks share a column biome that may differ from the painted biome.
     @Redirect(
         method = { "isTopBlock", "digBlock" },
         remap = false,

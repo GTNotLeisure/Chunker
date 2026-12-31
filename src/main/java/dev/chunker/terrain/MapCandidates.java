@@ -11,10 +11,6 @@ import net.minecraft.world.gen.MapGenCaves;
 import dev.chunker.api.worldgen.ChunkPyramid;
 import dev.chunker.api.worldgen.ChunkStatus;
 
-/**
- * The vanilla map loop reseeds each origin independently. Keep every origin that could touch the
- * target, in its original order. Only the server may inspect blocks or instantiate a structure.
- */
 public class MapCandidates {
 
     public static final int RANGE = ChunkPyramid.GENERATION
@@ -80,8 +76,7 @@ public class MapCandidates {
         private static final byte TUNNEL = 2;
         private static final byte MINE = 4;
 
-        // Start predicates depend only on the origin seed. Keep them across overlapping reference
-        // windows, but never share tunnel geometry or touches between different target chunks.
+        // Start predicates depend on the origin seed. Tunnel geometry also depends on the target chunk.
         private final long[] originSeeds = new long[1024];
         private final byte[] starts = new byte[1024];
         private Class<?> randomType;
@@ -121,8 +116,7 @@ public class MapCandidates {
                 if (path != null) path.reset();
                 if (tunnel) lastTunnel = i;
 
-                // MapGenStructure consumes one value before the default mineshaft probability roll.
-                // Distance, existing starts and the actual spawn test are still checked on the server.
+                // MapGenStructure consumes one draw before the mineshaft roll.
                 if (start == 0) {
                     rand.setSeed(origin);
                     rand.nextInt();
@@ -148,8 +142,7 @@ public class MapCandidates {
         protected void func_151541_a(long seed, int x, int z, Block[] blocks, double px, double py, double pz,
             float radius, float yaw, float pitch, int step, int length, double vertical) {
             tunnel = true;
-            // Only non-room roots start at step zero with an unspecified length. Recursive
-            // branches share their root's program, including the RNG reused by Hodgepodge.
+            // Only non-room roots have zero step and length. Hodgepodge shares their RNG with branches.
             boolean root = step == 0 && length == 0;
             if (root) {
                 if (path == null) path = new CavePath(x, z);

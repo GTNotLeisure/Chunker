@@ -21,8 +21,6 @@ import dev.chunker.terrain.InitialSection;
 @Mixin(targets = "appeng.services.CompassService", remap = false)
 public abstract class CompassScanMixin {
 
-    // Return an empty candidate set when the chunk sections cannot contain the target block, while preserving AE2's
-    // world lookup, ordering, and Future.
     @ModifyExpressionValue(
         method = "updateArea(Lnet/minecraft/world/World;III)Ljava/util/concurrent/Future;",
         at = @At(value = "INVOKE", target = "Lcom/google/common/base/Optional;asSet()Ljava/util/Set;"),

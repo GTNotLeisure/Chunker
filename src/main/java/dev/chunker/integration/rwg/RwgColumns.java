@@ -24,8 +24,6 @@ public class RwgColumns {
     public static int fill(Block[] blocks, int column, float height) {
         int start = column * HEIGHT;
         int top = Math.max(-1, Math.min(HEIGHT - 1, (int) height));
-        // Copy a 256-block slice from the prefilled template so the column has the exact number of stone blocks
-        // followed by air.
         if (top >= SEA) {
             System.arraycopy(PROFILE, HEIGHT - 1 - top, blocks, start, HEIGHT);
             return top;

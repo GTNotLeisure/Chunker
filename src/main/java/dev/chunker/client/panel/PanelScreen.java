@@ -325,7 +325,6 @@ public class PanelScreen extends GuiScreen {
     }
 
     private void drawWindowFrame(int x, int y, int w, int h) {
-        // Draw the outer black border with 1-pixel cut corners.
         drawRect(x + 2, y, x + w - 2, y + 1, 0xFF000000);
         drawRect(x + 2, y + h - 1, x + w - 2, y + h, 0xFF000000);
         drawRect(x, y + 2, x + 1, y + h - 2, 0xFF000000);
@@ -335,19 +334,15 @@ public class PanelScreen extends GuiScreen {
         drawRect(x + 1, y + h - 2, x + 2, y + h - 1, 0xFF000000);
         drawRect(x + w - 2, y + h - 2, x + w - 1, y + h - 1, 0xFF000000);
 
-        // Fill the classic Minecraft #C6C6C6 container background.
         drawRect(x + 1, y + 2, x + w - 1, y + h - 2, 0xFFC6C6C6);
         drawRect(x + 2, y + 1, x + w - 2, y + h - 1, 0xFFC6C6C6);
 
-        // Draw the 2-pixel white bevel highlights along the top and left edges.
         drawRect(x + 2, y + 1, x + w - 2, y + 3, 0xFFFFFFFF);
         drawRect(x + 1, y + 2, x + 3, y + h - 2, 0xFFFFFFFF);
 
-        // Draw the 2-pixel dark gray bevel shadows along the bottom and right edges.
         drawRect(x + 2, y + h - 3, x + w - 2, y + h - 1, 0xFF555555);
         drawRect(x + w - 3, y + 2, x + w - 1, y + h - 2, 0xFF555555);
 
-        // Fill the neutral miter pixels at the top-right and bottom-left inner corners.
         drawRect(x + w - 3, y + 2, x + w - 2, y + 3, 0xFFC6C6C6);
         drawRect(x + 2, y + h - 3, x + 3, y + h - 2, 0xFFC6C6C6);
     }

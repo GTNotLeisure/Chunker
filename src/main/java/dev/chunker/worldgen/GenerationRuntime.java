@@ -38,7 +38,6 @@ import dev.chunker.area.ChunkPos;
 import dev.chunker.server.ChunkAccess;
 import dev.chunker.terrain.GeneratedChunk;
 
-/** A registration snapshot belongs to one server. A live binding exists only on the calling server thread. */
 public class GenerationRuntime implements AutoCloseable {
 
     private static final Map<String, GenerationStep<?>> REGISTRY = new LinkedHashMap<>();
@@ -54,8 +53,7 @@ public class GenerationRuntime implements AutoCloseable {
             Runtime.getRuntime()
                 .availableProcessors() / 4));
 
-    // The worker holds only the detached sequence, its inputs and a failure set. In particular
-    // it never retains Window, which contains the live world and the current provider.
+    // Workers must never retain Window because it holds the live world and provider.
     private static class Sequence<T> {
 
         private final AtomicReferenceArray<T> slots;

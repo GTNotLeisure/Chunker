@@ -85,8 +85,6 @@ public class MapPainter {
                     access.remember(heights);
                 } finally {
                     heights = null;
-                    // Clear cached heights and slopes after each draw so stale neighbor data is never reused across
-                    // worlds or updates.
                     chunkSurfaceHeights.invalidateAll();
                     chunkSurfaceSlopes.invalidate(key);
                     columnPropertiesCache.invalidateAll();

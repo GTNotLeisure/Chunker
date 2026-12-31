@@ -14,8 +14,7 @@ import rwg2.world.ChunkManagerRealistic;
 @Mixin(targets = "rwg2.support.RiverJunctionLandmark", remap = false)
 public abstract class RiverLandmarkMixin {
 
-    // findPeak takes block coordinates. Only the first aligned 8x8 search is inside our field.
-    // An actual peak can climb outside the chunk and must run the complete native search.
+    // Only the first aligned 8x8 search fits the field. Peak searches can leave the chunk.
     @Inject(method = "findPeak", at = @At("HEAD"), cancellable = true, require = 0)
     private static void chunker$peak(ChunkManagerRealistic manager, int x, int z,
         CallbackInfoReturnable<int[]> result) {

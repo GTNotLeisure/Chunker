@@ -8,10 +8,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.IChunkProvider;
 
-/**
- * Detached section storage for a terrain provider. Coordinates are local X/Z and absolute Y.
- * Only primitive data crosses the worker boundary. Zero is air and a negative biome is unspecified.
- */
+/** Use local X/Z and absolute Y. Block ID zero means air and negative biome IDs are unspecified. */
 public class ProtoChunk {
 
     private final int chunkX, chunkZ;
@@ -57,7 +54,7 @@ public class ProtoChunk {
         return (int) state(x, y, z) & 65535;
     }
 
-    /** Compile the sealed chunk on a worker for a provider using Forge's Block[] and byte[] constructor. */
+    /** Pack on a worker for the Forge Block[] and byte[] constructor. */
     public Columns columns() {
         return new Columns(chunkX, chunkZ, biomes, sections);
     }

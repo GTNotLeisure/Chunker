@@ -8,12 +8,9 @@ import net.minecraft.world.World;
 
 import dev.chunker.server.ChunkAccess;
 
-/**
- * A short-lived index of GregTech's ordered stone classifications. Only the result of matching a live
- * block and its metadata is reusable. A null classification is a valid result for an already placed ore.
- */
 public class StoneLookup {
 
+    /** GregTech can return a null type for an already placed ore. */
     public record Match(Block block, int metadata, Object type) {}
 
     private static final ThreadLocal<StoneLookup> LOCAL = ThreadLocal.withInitial(StoneLookup::new);

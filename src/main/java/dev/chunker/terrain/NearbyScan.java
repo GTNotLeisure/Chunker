@@ -82,8 +82,7 @@ public class NearbyScan {
             return inner < 0 ? 0 : Math.min(cursor, square(inner / tile));
         }
         if (cursor < tile * tile) return 0;
-        // Skip only complete tile rings that lie inside both the previously completed square and the old scan circle.
-        // Because preview tiles are aligned to multiples of four, the player may stand at any corner of their tile.
+        // Skip complete rings inside the old scan circle. The player may stand at any corner of a preview tile.
         int rings = ((int) Math.sqrt(cursor / (tile * tile)) - 1) / 2;
         int completed = rings * tile + tile - 1 - reach();
         int overlap = (int) Math.floor((radius - Math.hypot(dx, dz)) / Math.sqrt(2));
@@ -186,8 +185,6 @@ public class NearbyScan {
                 var entry = iterator.next();
                 var revision = entry.getValue();
                 if (tick - revision.readyAt() < 0) {
-                    // Skip delayed retries that are not ready yet so they do not block normal refresh entries queued
-                    // behind them.
                     if (revision.delayed()) continue;
                     break;
                 }
@@ -214,19 +211,13 @@ public class NearbyScan {
         return null;
     }
 
-    /**
-     * Marks an already-scanned chunk as needing a refresh after nearby population activity.
-     * Unseen chunks are ignored so population callbacks do not trigger extra generation requests.
-     */
+    /** Refresh only previously scanned chunks so population callbacks cannot trigger more generation. */
     public void changed(ChunkPos pos, int readyAt) {
         if (changes.size() < CHANGE_LIMIT && contains(pos) && seen(pos))
             changes.putIfAbsent(pos, new Revision(readyAt, false, 0));
     }
 
-    /**
-     * Reserves a newly generated chunk and delays its initial read until neighboring chunks have had a chance to
-     * populate it.
-     */
+    /** Delay the first read until neighboring chunks have had a chance to populate this chunk. */
     public boolean defer(ChunkPos pos, int readyAt) {
         if (changes.size() >= CHANGE_LIMIT || !contains(pos) || seen(pos)) return false;
         mark(pos);
@@ -234,10 +225,7 @@ public class NearbyScan {
         return true;
     }
 
-    /**
-     * Records a failed terrain read and returns true when the caller should log the failure.
-     * Deferred initial reads retry with backoff instead of triggering chunk generation again.
-     */
+    /** Return true when the caller should log the failure. Retry deferred reads without regenerating the chunk. */
     public boolean readFailed(ChunkPos pos, int readyAt) {
         var revision = changes.get(pos);
         if (revision == null || !revision.initial()) {
@@ -246,8 +234,6 @@ public class NearbyScan {
         }
         int retries = Math.min(MAX_READ_RETRIES + 1, revision.retries() + 1);
         boolean delayed = retries > MAX_READ_RETRIES;
-        // Re-insert the coordinate at the tail of the bounded queue; after exhausting fast retries, report once and
-        // switch to a longer backoff.
         changes.remove(pos);
         changes.put(pos, new Revision(delayed ? readyAt + READ_BACKOFF : readyAt, true, retries));
         return delayed && !revision.delayed();

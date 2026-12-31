@@ -33,9 +33,7 @@ public class BuriedLight {
         return false;
     }
 
-    // An opaque, non-emitting cell below the sky has a fixed point of zero in both channels,
-    // independent of its neighbors. Read the actual post-callback block and the two stored values.
-    // Existing updates, including propagation from other positions, remain in the engine's queues.
+    // Recheck the block after callbacks. Opaque, non-emitting cells below the sky stay dark in both channels.
     public static boolean settled(Chunk chunk, int x, int y, int z, Block block) {
         return inert(block) && dark(chunk, x, y, z) && ExtendedBlocks.read(chunk, x & 15, y, z & 15) == block;
     }

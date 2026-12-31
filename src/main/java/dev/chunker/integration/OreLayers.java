@@ -8,7 +8,6 @@ import net.minecraft.world.World;
 
 import dev.chunker.api.worldgen.GenerationSeries;
 
-/** Numeric snapshot of one clipped GregTech vein. The live generator owns the materials and writes. */
 public record OreLayers(int minX, int maxX, int minZ, int maxZ, int west, int east, int north, int south, int density,
     int bottom, int materials, long seed) {
 
@@ -85,7 +84,7 @@ public record OreLayers(int minX, int maxX, int minZ, int maxZ, int west, int ea
             state = input.seed;
             chanceX = chances(input.minX, input.maxX, input.west, input.east);
             chanceZ = chances(input.minZ, input.maxZ, input.north, input.south);
-            // The first layer is always native, giving the worker time to get ahead.
+            // GregTech handles the first layer directly.
             skip();
         }
 

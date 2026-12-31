@@ -26,10 +26,7 @@ public class RegionPacker implements AutoCloseable {
     private final Inflater reader = new Inflater();
     private final Deflater writer = new Deflater(Deflater.BEST_COMPRESSION);
 
-    /**
-     * Measures the packed size of a region file by running the same compression and validation steps without writing an
-     * output file.
-     */
+    /** Run the same compression and validation as packing without writing a file. */
     public long measure(Path source) throws IOException {
         return transfer(source, null);
     }
@@ -123,7 +120,6 @@ public class RegionPacker implements AutoCloseable {
     }
 
     private int initialLevel(int bytes, int gap) {
-        // Use maximum compression for large or non-standard chunks that might save multiple sectors.
         if (bytes <= 4 * SECTOR && (input.get(PREFIX + 1) & 0xC0) == 0x80) {
             if (gap <= bytes / 100) return 7;
             if (gap <= bytes / 25) return 8;

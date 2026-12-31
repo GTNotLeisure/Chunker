@@ -46,8 +46,7 @@ public abstract class OreVeinMixin {
     @Unique
     private static final ThreadLocal<double[]> chunker$buffers = new ThreadLocal<>();
 
-    // Inject after vanilla computes the vein endpoints and random rolls; CAPTURE_FAILSOFT disables this fast path if
-    // another mod alters the local variables.
+    // CAPTURE_FAILSOFT keeps the vanilla loop if another mod changes the locals after the random draws.
     @Inject(
         method = "generate",
         slice = @Slice(
@@ -167,7 +166,7 @@ public abstract class OreVeinMixin {
             // Each sphere has its own read window. A custom Random can mutate the world between spheres.
             ExtendedBlockStorage section = null;
             int previousX = 0, previousY = 0, previousZ = 0;
-            // Iterate in vanilla's X/Y/Z order, including revisiting blocks where consecutive spheres overlap.
+            // Overlapping spheres must revisit cells in vanilla X/Y/Z order.
             for (int px = firstX; px <= lastX; px++) {
                 double dx = chunker$squared(px + 0.5 - cx);
                 if (dx + nearestY + nearestZ >= outer) continue;
@@ -224,8 +223,7 @@ public abstract class OreVeinMixin {
                     previousY = y;
                     previousZ = z;
                 }
-                // Keep the section only across negative reads. An actual placement can replace
-                // any later cell or the section itself, even within this short interval.
+                // A placement can replace the entire section, so reuse it only across negative reads.
                 if (directRows && z < last && (z & 15) != 15 && section instanceof InitialSection view) {
                     int base = z & ~15;
                     int limit = Math.min(16, last - base + 1);
@@ -239,8 +237,7 @@ public abstract class OreVeinMixin {
         }
     }
 
-    // The worker proved that every row and both endpoints are in one legal section. Reacquire
-    // storage after each possible callback. A missing section in a loaded chunk is entirely air.
+    // The worker verified the section bounds. Reacquire storage after every possible callback.
     @Unique
     private void chunker$localRows(World world, Batch batch, Vein plan, int step) {
         ExtendedBlockStorage section = null;
@@ -274,8 +271,7 @@ public abstract class OreVeinMixin {
         }
     }
 
-    // Overlapping spheres frequently revisit dirt or gravel. Only the standard negative checks
-    // can retain the section. Invalidate it on every world write, unknown block or provider lookup.
+    // Writes, unknown blocks and provider lookups invalidate the cached section.
     @Unique
     private ExtendedBlockStorage chunker$stoneRow(World world, Batch batch, ExtendedBlockStorage section, int x, int y,
         int z) {

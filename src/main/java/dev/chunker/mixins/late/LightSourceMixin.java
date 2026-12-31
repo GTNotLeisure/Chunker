@@ -38,8 +38,7 @@ public abstract class LightSourceMixin {
         if (max < 256 && GenerationLighting.queue(world, type, x, z, min, max + 1)) callback.cancel();
     }
 
-    // ArchaicFix still checks the live 3x3 neighborhood and sets both completion flags.
-    // Replace only the source walk between those operations on audited generated chunks.
+    // Keep the ArchaicFix 3x3 check and both completion flags outside the source scan.
     @ModifyExpressionValue(
         method = "initChunkLighting",
         at = @At(
@@ -95,8 +94,7 @@ public abstract class LightSourceMixin {
         return chunker$scanned;
     }
 
-    // Forge's default positional method reads the same cell again, then delegates to getLightValue.
-    // Restrict this shortcut to exact vanilla classes on the currently installed section.
+    // The default Forge method rereads this cell. Only exact vanilla classes on the current section can skip it.
     @Unique
     private static boolean chunker$dark(Block block) {
         return LightSources.dark(block);

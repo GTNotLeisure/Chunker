@@ -7,11 +7,6 @@ import java.util.regex.Pattern;
 
 import dev.chunker.area.Selection.Footprint;
 
-/**
- * Random-access implementation of Chunky's chunk traversal orders. Checkpoints only store the next
- * index, so resuming a large selection does not require replaying earlier positions or keeping the
- * entire area in memory.
- */
 public interface Traversal extends AutoCloseable {
 
     List<String> PATTERNS = List.of("ring", "spiral", "concentric", "strip", "loop", "region", "world", "csv");

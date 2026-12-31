@@ -1,6 +1,6 @@
 package dev.chunker.api.worldgen;
 
-/** A read-only view of declared stage outputs. Coordinates are absolute chunk coordinates. */
+/** Declared stage outputs use absolute chunk coordinates. */
 public interface WorldGenRegion {
 
     GenerationWorld world();

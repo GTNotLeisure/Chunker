@@ -65,10 +65,7 @@ public class TerrainChunk extends Chunk {
         return block == null ? Blocks.air : block;
     }
 
-    /**
-     * Adapts a packed voxel section to ExtendedBlockStorage so Roxy can read detached block,
-     * metadata, and light data through standard chunk getters.
-     */
+    /** Expose detached voxel data through the chunk getters Roxy uses. */
     private static class PackedSection extends ExtendedBlockStorage {
 
         private final long[] cells;

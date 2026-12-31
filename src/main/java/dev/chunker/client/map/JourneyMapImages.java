@@ -79,10 +79,7 @@ public abstract class JourneyMapImages<K, R> implements MapImages {
                     .getCurrentWorldId());
     }
 
-    /**
-     * Returns JourneyMap's task executor so all image reads and writes are serialized with
-     * JourneyMap's own mapping tasks.
-     */
+    /** Serialize image access with JourneyMap mapping tasks. */
     @Override
     public ExecutorService executor() {
         return executor;
@@ -181,8 +178,6 @@ public abstract class JourneyMapImages<K, R> implements MapImages {
         entries.remove();
         if (cache.get(key) != images) return;
         if (changed.remove(images)) finishUpdates(images);
-        // Keep regions that are currently displayed or updated by JourneyMap itself under JourneyMap's own cache
-        // management.
         if (retained(images)) return;
         beforeRemoval(images);
         cache.remove(key, images);

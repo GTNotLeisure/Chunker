@@ -67,10 +67,7 @@ public class DistantTerrain implements TerrainSink {
         }
     }
 
-    /**
-     * Checks whether this Distant Horizons sink is still valid for the active world and flushes any
-     * pending section batches. Called every client tick, including idle ticks after the last packet.
-     */
+    /** Flush pending sections even on idle ticks after the last packet. */
     public boolean valid(WorldClient world) {
         if (closed || world != this.world || current(world) != level) return false;
         long now = System.nanoTime();
@@ -113,7 +110,6 @@ public class DistantTerrain implements TerrainSink {
             batch = new Batch();
             batches.put(key, batch);
         }
-        // Allocate a fresh buffer so a late population update can start the next batch without stalling other sections.
         if (batch.data == null) {
             batch.data = FullDataSourceV2.createEmpty(key);
             batch.created = System.nanoTime();
@@ -173,8 +169,7 @@ public class DistantTerrain implements TerrainSink {
         }
 
         private void flush(IDhClientLevel level) {
-            // Send only one update at a time per section key; Distant Horizons owns the buffer until the async callback
-            // completes.
+            // Distant Horizons owns the section buffer until the callback completes.
             var submitted = data;
             write = level.getFullDataProvider()
                 .updateDataSourceAsync(submitted)

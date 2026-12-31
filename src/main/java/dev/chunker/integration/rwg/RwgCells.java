@@ -117,8 +117,6 @@ public class RwgCells {
         }
 
         private Window nearest(double x, double z, boolean junction) {
-            // Reuse the cached distances when the same position is queried again (for example, a border check right
-            // after a temperature lookup).
             if (x == lastX && z == lastZ && (!junction || hasThird)) return this;
             double first = Double.POSITIVE_INFINITY, second = first, third = first;
             int nearest = 0, runnerUp = 0;

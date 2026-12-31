@@ -64,8 +64,7 @@ public abstract class InitialSectionMixin implements InitialSection {
         return true;
     }
 
-    // The source is column-major. Consecutive Y values are 256 bytes apart in section storage.
-    // Stop before a nonzero cell, a metadata write or a block that can trigger a callback.
+    // Consecutive Y values are 256 bytes apart in section storage. Stop before any possible callback.
     @Override
     public int chunker$placeStoneRun(int x, int z, Block[] blocks, byte[] metadata, int offset) {
         return chunker$uniform(x, z, blocks, metadata, offset, Blocks.stone, (byte) 1);
@@ -186,8 +185,7 @@ public abstract class InitialSectionMixin implements InitialSection {
         if (ids == null || ids.length != 4096) return index;
         // The caller has verified the live air and stone mappings and stone emission.
         if (blockMSBArray != null) {
-            // One extended block can leave high planes installed for the entire section. Retry at
-            // row boundaries only, so even a long run of high-ID aliases takes bounded work.
+            // One extended ID can leave high planes allocated. Retry only at row boundaries to bound the scan cost.
             if ((index & 15) != 0) return index;
             int end = Math.min(index + 64, ids.length);
             int next = index;
@@ -224,7 +222,6 @@ public abstract class InitialSectionMixin implements InitialSection {
         int slot = y << 8 | z << 4 | x;
         var low = blockMSBArray;
         if (low != null) {
-            // A modded block elsewhere in this section need not disable negative reads for the entire vein.
             if (!SectionStorage.twelveBit((ExtendedBlockStorage) (Object) this, low)) return z;
             int mask = 15 << ((x & 1) << 2);
             while (z < end) {
@@ -264,7 +261,7 @@ public abstract class InitialSectionMixin implements InitialSection {
             || values.getClass() != NibbleArray.class
             || values.data == null
             || values.data.length != 2048) return true;
-        // Vanilla and EndlessIDs store the same low ID byte and metadata nibble. A match still requires a full lookup.
+        // Matching low bits still require a full ID and metadata lookup.
         for (int index = 0; index < blocks.length; index++) {
             if (blocks[index] == (byte) id && values.get(index & 15, index >> 8, index >> 4 & 15) == (metadata & 15))
                 return true;

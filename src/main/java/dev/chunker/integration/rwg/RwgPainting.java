@@ -39,10 +39,6 @@ import rwg2.surface.river.SurfaceRiverOasis;
 import rwg2.util.CellNoise;
 import rwg2.util.NoiseGenerator;
 
-/**
- * A single-owner surface pass for the audited RWG support painters. Neither the live world
- * nor its RNG enters this pass. Commit runs only after Forge has accepted the original input.
- */
 public class RwgPainting {
 
     private static final Set<Class<?>> PAINTERS = Set.of(
@@ -200,8 +196,7 @@ public class RwgPainting {
                 || biome.surfaces.length != surfaces.length) return false;
             for (int j = 0; j < surfaces.length; j++) if (surfaces[j] != biome.surfaces[j]) return false;
         }
-        // River carving, map features or event listeners may have changed any cell, including air.
-        // Compare identities without dispatching modded equals methods. No writes precede the CAS.
+        // Check identity after Forge callbacks and before the CAS to avoid modded equals calls.
         for (int i = 0; i < terrain.length; i++) if (blocks[i] != terrain[i]) return false;
         if (!RandomSeed.commit(source, before, after)) return false;
         System.arraycopy(painted, 0, blocks, 0, painted.length);

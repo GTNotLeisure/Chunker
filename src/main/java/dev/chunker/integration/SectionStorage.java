@@ -17,7 +17,6 @@ import cpw.mods.fml.common.Loader;
 import dev.chunker.terrain.InitialSection;
 import dev.chunker.terrain.PackedNibbles;
 
-/** Access the installed section layout without calling the vanilla getters disabled by EndlessIDs. */
 public class SectionStorage {
 
     private static final byte[] ZERO = new byte[4096];
@@ -29,6 +28,7 @@ public class SectionStorage {
         Blocks.flowing_water,
         BlockDynamicLiquid.class,
         "cofh.asmhooks.block.BlockTickingWater");
+    // EndlessIDs disables the vanilla storage getters.
     private static final MethodHandle IDS = getter("eid$getB1", byte[].class);
     private static final MethodHandle LOW = getter("eid$getB2Low", NibbleArray.class);
     private static final MethodHandle METADATA = getter("eid$getM1Low", NibbleArray.class);
@@ -50,8 +50,7 @@ public class SectionStorage {
         return VANILLA || HIGH != null;
     }
 
-    // GTNH replaces both water blocks. CoFHCore overrides placement and block equality only.
-    // Never use this check to skip onBlockAdded or any other live-world callback.
+    // CoFH water overrides placement and equality. Its world callbacks must still run.
     private static boolean supportsWater() {
         var mod = Loader.instance()
             .getIndexedModList()
@@ -96,9 +95,8 @@ public class SectionStorage {
     }
 
     /**
-     * Replace the uninterrupted Z prefix of vanilla stone. The caller has verified a deterministic
-     * replacement with no per-cell side effects. Both blocks contribute one non-ticking entry.
-     * A failed setter must unwind the caller, never replay an already modified row.
+     * Replace a stone prefix only when both blocks are non-ticking and placement has no side effects. Propagate
+     * setter failures to avoid replaying partial writes.
      */
     public static int replaceStonePrefix(ExtendedBlockStorage section, int x, int y, Block target) throws Throwable {
         if (READ_ID == null || WRITE_ID == null
@@ -116,8 +114,7 @@ public class SectionStorage {
             || Block.getBlockById(id) != target
             || Block.getBlockById(1) != Blocks.stone
             || Block.getIdFromBlock(Blocks.stone) != 1) return 0;
-        // Let EndlessIDs allocate the high plane on the first write. Subsequent writes in a
-        // standard twelve-bit section need only the low byte and two half bytes at a fixed stride.
+        // The first write lets EndlessIDs allocate the high plane.
         WRITE_ID.invokeExact(section, x, y, 0, id);
         section.setExtBlockMetadata(x, y, 0, 0);
         if (IDS != null && LOW != null

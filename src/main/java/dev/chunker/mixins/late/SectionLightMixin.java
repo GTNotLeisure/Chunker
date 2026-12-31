@@ -33,8 +33,7 @@ public abstract class SectionLightMixin {
     @Shadow
     protected abstract int calculateNewLightFromCursor(EnumSkyBlock type);
 
-    // The initial queue always reads the cached light first. For an exposed sky cell the engine's
-    // source is already maximal, so neither the block nor its opacity contributes to the result.
+    // Exposed sky is already at maximum light regardless of opacity.
     @Redirect(
         method = "processLightUpdatesForTypeInner",
         at = @At(
@@ -56,8 +55,7 @@ public abstract class SectionLightMixin {
         return calculateNewLightFromCursor(type);
     }
 
-    // Both comparisons use the exact same six-neighbor maximum. When the cell actually
-    // darkens, ArchaicFix fetches its full records before the first neighbor callback.
+    // Both comparisons use the same maximum. ArchaicFix fetches full records before the first darkening callback.
     @Redirect(
         method = { "calculateNewLightFromCursor(Lnet/minecraft/world/EnumSkyBlock;)I",
             "processLightUpdatesForTypeInner" },
@@ -107,8 +105,7 @@ public abstract class SectionLightMixin {
         return Math.max(emission, Math.max(vertical, Math.max(eastWest, northSouth)) - opacity);
     }
 
-    // Cross at most one boundary per horizontal axis. Never load a chunk to complete a light read.
-    // Resolve both neighbors before reading light so a miss can return to the original queue unchanged.
+    // Resolve both neighbors without loading chunks so a miss leaves the original queue untouched.
     @Unique
     private int chunker$edgeMaximum(Batch batch, int x, int y, int z, boolean sky) {
         int px = (curChunk.xPosition << 4) + x;

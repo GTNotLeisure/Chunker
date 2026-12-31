@@ -22,8 +22,7 @@ public abstract class PlantLightMixin {
     @Shadow
     public abstract boolean isValidPosition(World world, int x, int y, int z, int metadata);
 
-    // BOP handles hanging plants and the light-independent variants before this call. For the
-    // remaining variants an exposed sky already satisfies the light test, even at night.
+    // For the remaining BOP variants, exposed sky satisfies the light check even at night.
     @Inject(
         method = "func_149705_a",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/World;func_72883_k(III)I"),

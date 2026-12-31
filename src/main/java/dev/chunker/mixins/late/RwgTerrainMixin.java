@@ -115,7 +115,6 @@ public abstract class RwgTerrainMixin implements RwgTerrain.Output, MapCandidate
     @Unique
     private static final String chunker$init = "<init>(Lnet/minecraft/world/World;Lrwg2/world/ChunkManagerRealistic;JZZ)V";
 
-    // Detached preview samplers must not initialize world save data or modify the live world's noise selector.
     @Redirect(
         method = chunker$init,
         at = @At(
@@ -198,8 +197,7 @@ public abstract class RwgTerrainMixin implements RwgTerrain.Output, MapCandidate
         return chunker$columns;
     }
 
-    // Only consume the dense pass for this live generator's own buffers. External callers and preview samplers
-    // can request other strides or supply partially populated arrays.
+    // External callers may use different strides or partially filled arrays.
     @Inject(
         method = "getNewNoise(Lrwg2/world/ChunkManagerRealistic;II[Lrwg2/biomes/realistic/RealisticBiomeBase;)[F",
         at = @At("HEAD"),
@@ -217,8 +215,7 @@ public abstract class RwgTerrainMixin implements RwgTerrain.Output, MapCandidate
         if (terrain.apply(x, z, chunker$columns(), buffer)) callback.setReturnValue(testHeight);
     }
 
-    // Both RWG and our dense pass assign all 65,536 cells before the first consumer.
-    // Keep metadata and biome resets, which have different partial-write semantics.
+    // Both paths overwrite every block, but metadata and biome arrays still need clearing.
     @WrapWithCondition(
         method = "func_73154_d",
         at = @At(
@@ -232,8 +229,7 @@ public abstract class RwgTerrainMixin implements RwgTerrain.Output, MapCandidate
             || !ChunkAccess.generatingIn(worldObj);
     }
 
-    // Commit only into the original array owned by this generator. RWG continues from river carving
-    // with its own array identities, Forge events, structure generators and random streams intact.
+    // Preserve the generator's array identities for river carving and Forge events.
     @Inject(method = "generateTerrain", at = @At("HEAD"), cancellable = true, require = 0)
     private void chunker$commitTerrain(ChunkManagerRealistic manager, int x, int z, Block[] blocks, byte[] metadata,
         RealisticBiomeBase[] biomes, CallbackInfo callback) {
@@ -251,8 +247,7 @@ public abstract class RwgTerrainMixin implements RwgTerrain.Output, MapCandidate
         callback.cancel();
     }
 
-    // RWG 2.0.9 initializes its outer loop only after ReplaceBiomeBlocks and the DENY return.
-    // Native event subscribers see the original unpainted arrays and may still veto this pass.
+    // RWG 2.0.9 initializes this loop after ReplaceBiomeBlocks listeners have had a chance to veto painting.
     @Inject(
         method = "replaceBlocksForBiome",
         at = @At(value = "CONSTANT", args = "intValue=0", ordinal = 0),
@@ -272,7 +267,6 @@ public abstract class RwgTerrainMixin implements RwgTerrain.Output, MapCandidate
             && terrain.paint(x, z, blocks, metadata, base, rand, chunker$columns())) callback.cancel();
     }
 
-    // An incomplete worker never delays the owner. Fall back to filling the live block array here.
     @Inject(
         method = "generateTerrain",
         at = @At(

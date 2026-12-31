@@ -21,7 +21,6 @@ public abstract class XaeroMapProcessorMixin implements MapWakeup {
 
     @Override
     public void chunker$wakeReader() {
-        // One signal is sufficient even when multiple requests arrive before the reader next waits.
         if (chunker$reads.availablePermits() == 0) chunker$reads.release();
     }
 

@@ -38,7 +38,6 @@ public class ChunkIndex extends Long2ObjectOpenHashMap<Object> implements Genera
     }
 
     private int locate(long position) {
-        // Only cache the table slot index; always verify the key in case entries moved or the table resized.
         int hint = ((int) (position >>> 32) & 15) << 4 | (int) position & 15;
         int index = slots[hint] & mask;
         return key[index] == position ? index : findSlot(position, hint);

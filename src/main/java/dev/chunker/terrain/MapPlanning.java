@@ -10,7 +10,6 @@ import dev.chunker.api.worldgen.GenerationStep;
 import dev.chunker.area.ChunkPos;
 import dev.chunker.worldgen.GenerationRuntime;
 
-/** A regular stage registration shared by supported RWG providers. No world reference enters the probe. */
 public class MapPlanning {
 
     private static final ThreadLocal<MapCandidates.Probe> PROBES = ThreadLocal.withInitial(MapCandidates.Probe::new);

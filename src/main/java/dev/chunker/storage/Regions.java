@@ -53,10 +53,7 @@ public class Regions {
         }
     }
 
-    /**
-     * Returns occupied chunk slot indices sorted by their starting sector offset in the region file.
-     * Processing slots in physical order keeps each rewritten chunk at or before its original sector.
-     */
+    /** Physical order keeps each rewritten chunk at or before its original sector. */
     public static int[] physicalOrder(ByteBuffer header) {
         var records = new long[SLOTS];
         int size = 0;
@@ -73,8 +70,7 @@ public class Regions {
     public static int sectors(FileChannel source, int address) throws IOException {
         int count = address & 255;
         if (count != 255) return count;
-        // Mods like Hodgepodge and Crucible use a sector count of 255 as a sentinel for oversized chunks, storing the
-        // real byte length in the chunk header.
+        // Hodgepodge and Crucible use 255 for oversized chunks and store the actual byte length in the header.
         var prefix = ByteBuffer.allocate(Integer.BYTES);
         source.position((long) (address >>> 8) * SECTOR);
         read(source, prefix);

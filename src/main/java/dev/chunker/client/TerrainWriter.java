@@ -42,13 +42,9 @@ public class TerrainWriter {
         this.sky = sky;
     }
 
-    /**
-     * Submits a terrain frame to the Roxy runtime and returns a bitmask of sections that still
-     * require Roxy capture, or {@link #BUSY} if the runtime queue has no room.
-     */
+    /** Return the mask of sections still needing Roxy capture, or {@link #BUSY} if the queue is full. */
     public int submit(TerrainFrame frame) throws Exception {
-        // Ensure there is room for all sections in the column before registering models; the renderer is the only
-        // producer.
+        // Only the renderer produces frames, so one capacity check covers the whole column.
         if ((int) capacity.invoke(runtime) < SECTIONS) return BUSY;
         for (int i = 0; i < COLUMNS; i++) biomeBits[i] = biome(frame.biomes()[i]);
         var layers = frame.surface() == null ? voxels(frame.sections()) : columns(frame);
@@ -71,7 +67,6 @@ public class TerrainWriter {
         var layers = new long[SECTIONS][];
         long[] air = null;
         int top = SECTIONS - 1;
-        // Share one read-only air buffer across all empty sections above the terrain.
         while (top > 0 && sections[top] == null) {
             if (air == null) air = uniform(sky ? 15L << 56 : 0L);
             layers[top--] = air;

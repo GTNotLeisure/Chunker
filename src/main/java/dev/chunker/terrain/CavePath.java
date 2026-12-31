@@ -5,10 +5,6 @@ import java.util.Arrays;
 import net.minecraft.block.Block;
 import net.minecraft.util.MathHelper;
 
-/**
- * One origin's ordered tunnel slices. A worker computes only geometry. Water, biome, top and
- * filler decisions use the actual target at the time the original tunnel would have run.
- */
 public class CavePath {
 
     public interface Carver {
@@ -80,8 +76,7 @@ public class CavePath {
         expected = -1;
     }
 
-    // The native tunnel controls branching, drift, trigonometry and random draws. Replay only
-    // the ellipsoid rasterization here, preserving the original double evaluation order.
+    // Preserve the ellipsoid calculation order. The native tunnel still controls branching and random draws.
     public void slice(double cx, double cy, double cz, float width, int step, int length, double scale) {
         if (invalid) return;
         if (expected != -1) {
@@ -98,8 +93,7 @@ public class CavePath {
         int y1 = Math.min(248, MathHelper.floor_double(cy + vertical) + 1);
         if (x0 >= x1 || z0 >= z1 || y1 + 1 < y0 - 1) return;
         expected = (x0 * 16 + z0) * 256 + y1 + 1;
-        // A clipped ellipsoid may probe water even when its vertical dig range is empty.
-        // Store the actual scan endpoints, which can both be zero at the bottom edge.
+        // An empty dig range can still probe water. Both scan endpoints may be zero at the bottom edge.
         int capacity = size + 2 + (x1 - x0) * (z1 - z0);
         if (capacity > LIMIT) {
             invalid = true;

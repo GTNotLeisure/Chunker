@@ -30,8 +30,7 @@ public abstract class WaterReedsMixin {
         return PlantPatch.reeds(world, random, x, y, z, index, plant.get());
     }
 
-    // BOP passes BOPCBlocks.plants with damage 14 to its read-only placement check.
-    // Keep one probe per invocation so nested generation never shares a mutable stack with its caller.
+    // Keep the BOP reed probe local so nested generators never share a mutable stack.
     @WrapOperation(
         method = "func_76484_a",
         at = @At(value = "NEW", target = "(Lnet/minecraft/block/Block;II)Lnet/minecraft/item/ItemStack;"),

@@ -24,8 +24,6 @@ import dev.chunker.server.ChunkAccess.Batch;
     remap = false)
 public abstract class DecoratorReadsMixin {
 
-    // These decorators revisit the same few chunks in their inner loops. Only reuse the lookup
-    // context for this invocation. Each read sees all intervening placements and callback writes.
     @Redirect(
         method = "func_76484_a",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/World;func_147439_a(III)Lnet/minecraft/block/Block;"),

@@ -13,7 +13,6 @@ import ganymedes01.etfuturum.core.utils.helpers.BlockPos;
 import ganymedes01.etfuturum.core.utils.helpers.BlockPos.MutableBlockPos;
 import ganymedes01.etfuturum.core.utils.helpers.DoublePerlinNoiseSampler;
 
-/** Prepare only the outer-shell rejection test. The original loop owns cracks, layers, buds and writes. */
 public class GeodePlanning {
 
     private static final int SIZE = 33;
@@ -59,7 +58,7 @@ public class GeodePlanning {
             copy[index++] = new Point(p.getX(), p.getY(), p.getZ(), pair.getRight());
         }
         var input = new Input(start.getX(), start.getY(), start.getZ(), copy, sampler, amplitude, threshold);
-        // Process the first plane locally while the workers start on the rest.
+        // The native pass handles the first plane.
         if (!PLANES.start(world, input, SIZE - 1)) return GeodeScan.positions(start, end);
         return () -> new Scan(world, input);
     }

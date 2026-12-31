@@ -141,8 +141,7 @@ public class AnvilReadAhead implements AutoCloseable {
     }
 
     public Chunk read(WorldServer world, ChunkPos pos, AnvilChunkLoader loader, boolean target) throws IOException {
-        // Neighbor verification may reuse an empty slot or raw payload. Preserve a populated
-        // marker for the target's own scan if no load event invalidates it first.
+        // Reserve populated markers for the target scan. Neighbors can reuse vacant slots and raw bytes.
         if (!target && !pending.isEmpty()) {
             var entry = pending.get(new Key(world, pos));
             var hint = entry == null ? null : completed(entry);

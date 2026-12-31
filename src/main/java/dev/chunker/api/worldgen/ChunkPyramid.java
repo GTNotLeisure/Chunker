@@ -13,10 +13,7 @@ import static dev.chunker.api.worldgen.ChunkStatus.TERRAIN;
 
 import java.util.Arrays;
 
-/**
- * The two 26.4 dependency tables. Distances are Chebyshev distances in chunks.
- * A radius of -1 means the dependency is absent. Only direct dependencies authorize reads.
- */
+/** Radii use Chebyshev distance in chunks. A radius of -1 means no dependency. Only direct inputs grant reads. */
 public class ChunkPyramid {
 
     public static final ChunkPyramid GENERATION = new ChunkPyramid(true);

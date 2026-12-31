@@ -101,7 +101,6 @@ public class OfflineTrim {
             }
             return true;
         } catch (IOException ignored) {
-            // Fall back to English or raw message keys if a bundled language file cannot be read.
             return false;
         }
     }

@@ -17,7 +17,6 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import dev.chunker.integration.SectionStorage;
 
-/** A worker owns this buffer until the terrain pass completes. Only the owner can reconcile and publish it. */
 public class TerrainSections {
 
     private static final byte[] ZERO = new byte[65536];
@@ -51,8 +50,7 @@ public class TerrainSections {
         return (1 << 2 | 1 << 8 | 1 << 10 | 1 << 11) >>> id & 1;
     }
 
-    // Initialize on the first owner-side check. The class of a block instance cannot change, but its
-    // registry mapping and tick flag can. Replacements always miss this identity table.
+    // Block identity fixes the class, but registry mappings and tick flags can still change.
     private static class Palette {
 
         private static final Block[] BLOCKS = new Block[14];

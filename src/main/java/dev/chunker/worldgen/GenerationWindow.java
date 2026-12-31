@@ -13,10 +13,6 @@ import net.minecraft.world.gen.ChunkProviderServer;
 import dev.chunker.api.worldgen.ChunkStatus;
 import dev.chunker.area.ChunkPos;
 
-/**
- * One traversal of the physical requests for both the terrain provider and the detached graph.
- * Never call a modded provider or load a chunk to fill a speculative window.
- */
 public record GenerationWindow(List<ChunkPos> requested, List<ChunkPos> terrain) {
 
     private static final int LOOKAHEAD = 6;
@@ -33,6 +29,7 @@ public record GenerationWindow(List<ChunkPos> requested, List<ChunkPos> terrain)
     public static GenerationWindow collect(WorldServer world, ChunkPos center, IntFunction<ChunkPos> following,
         Function<ChunkPos, ChunkStatus> persisted) {
         var provider = world.theChunkProviderServer;
+        // Lookahead must never load chunks or call a modded provider.
         boolean indexed = provider.getClass() == ChunkProviderServer.class && world.getClass() == WorldServer.class;
         var requested = new ArrayList<ChunkPos>(LOOKAHEAD * 4);
         var terrain = new ArrayList<ChunkPos>(LOOKAHEAD * 4);
@@ -55,8 +52,7 @@ public record GenerationWindow(List<ChunkPos> requested, List<ChunkPos> terrain)
         return new GenerationWindow(requested, terrain);
     }
 
-    // A 1.7.10 population flag makes another manual pass unnecessary. It does not prove
-    // that light, entities or FULL publication have completed.
+    // The population flag says nothing about lighting, entities or FULL publication.
     private static ChunkStatus status(ChunkPos pos, Chunk loaded, boolean indexed,
         Function<ChunkPos, ChunkStatus> persisted) {
         if (loaded != null) return loaded.isTerrainPopulated ? ChunkStatus.FEATURES : ChunkStatus.TERRAIN;

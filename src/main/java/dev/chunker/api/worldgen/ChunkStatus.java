@@ -1,6 +1,5 @@
 package dev.chunker.api.worldgen;
 
-/** Logical generation order. Only TERRAIN and FEATURES may produce block changes. */
 public enum ChunkStatus {
 
     EMPTY,
@@ -25,6 +24,7 @@ public enum ChunkStatus {
         this.writeRadius = writeRadius;
     }
 
+    /** A radius of -1 forbids block writes. */
     public int writeRadius() {
         return writeRadius;
     }

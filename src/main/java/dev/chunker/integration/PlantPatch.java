@@ -60,8 +60,7 @@ public class PlantPatch {
         }
     }
 
-    // A single callback-free run spans at most two chunks per axis. Their coordinate parities are unique,
-    // even across zero. The first uncertain candidate ends the run and discards all four references.
+    // A scatter spans at most two chunks per axis, so parity identifies each chunk until the next callback.
     private static class Scatter {
 
         private Batch batch;
@@ -121,7 +120,6 @@ public class PlantPatch {
             var section = sections[layer];
             if (section == null) {
                 if (this == UNKNOWN || this == EMPTY_ONLY) return false;
-                // A missing section already proves that all supports within it are air.
                 if (localY != 0 && (this != EITHER || localY != 15)) return true;
             } else {
                 if (section.getClass() != ExtendedBlockStorage.class) return false;

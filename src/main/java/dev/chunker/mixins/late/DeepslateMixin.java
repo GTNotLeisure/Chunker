@@ -22,9 +22,8 @@ import ganymedes01.etfuturum.world.EtFuturumLateWorldGenerator;
 @Mixin(value = EtFuturumLateWorldGenerator.class, remap = false)
 public abstract class DeepslateMixin {
 
-    // Resume the original loop at the first non-stone cell. The random transition, including draws
-    // for missing sections, and the separate cross-chunk redo pass never enter the prefix writer.
-    // The third zero initializes Z. Launch transformers renumber slots but retain the X and Y names.
+    // The third zero initializes Z. Transformers renumber slots but retain the X and Y names. Leave random draws
+    // and cross-chunk retries to the native loop.
     @ModifyExpressionValue(
         method = "doDeepslateGen",
         at = @At(value = "CONSTANT", args = "intValue=0", ordinal = 2),

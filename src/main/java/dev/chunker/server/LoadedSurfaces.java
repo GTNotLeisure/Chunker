@@ -155,8 +155,6 @@ public class LoadedSurfaces {
                 return;
             }
             fingerprints.put(pos, fingerprint);
-            // Cap the fingerprint cache relative to the currently loaded chunks so it stays bounded as players move
-            // around.
             if (fingerprints.size() > 2 * world.theChunkProviderServer.loadedChunks.size())
                 fingerprints.pollFirstEntry();
         }

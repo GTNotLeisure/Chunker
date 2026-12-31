@@ -29,8 +29,7 @@ public abstract class CoarseDirtMixin {
         int dirt = Block.getIdFromBlock(Blocks.dirt);
         if (sections == null || sections.length != 16 || dirt <= 0 || Block.getBlockById(dirt) != Blocks.dirt) return;
 
-        // This pass only replaces dirt:1 in the current chunk. Check all sections, even above the height map.
-        // Never reuse the result across callbacks that could have placed more dirt.
+        // Dirt can occur above the height map or be added by a callback.
         for (var section : sections) {
             if (section == null) continue;
             if (section.getClass() != ExtendedBlockStorage.class || !(section instanceof InitialSection view)

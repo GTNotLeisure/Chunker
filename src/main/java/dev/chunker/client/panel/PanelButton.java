@@ -122,7 +122,6 @@ public class PanelButton extends GuiButton {
         int w = width;
         int h = selected ? height + 3 : height - 2;
 
-        // Draw the outer black border with 1-pixel cut top corners.
         drawRect(x + 2, y, x + w - 2, y + 1, 0xFF000000);
         drawRect(x + 1, y + 1, x + 2, y + 2, 0xFF000000);
         drawRect(x + w - 2, y + 1, x + w - 1, y + 2, 0xFF000000);
@@ -133,19 +132,15 @@ public class PanelButton extends GuiButton {
         int highlight = selected ? 0xFFFFFFFF : 0xFFB0B0B0;
         int shadow = 0xFF555555;
 
-        // Fill the tab interior background.
         drawRect(x + 1, y + 2, x + w - 1, y + h, bg);
         drawRect(x + 2, y + 1, x + w - 2, y + 2, bg);
 
-        // Draw the top and left bevel highlights.
         drawRect(x + 2, y + 1, x + w - 2, y + 3, highlight);
         drawRect(x + 1, y + 2, x + 3, y + h, highlight);
 
-        // Draw the right bevel shadow.
         drawRect(x + w - 3, y + 3, x + w - 1, y + h, shadow);
         drawRect(x + w - 3, y + 2, x + w - 2, y + 3, bg);
 
-        // Extend the active tab downward so it merges seamlessly into the panel's top border.
         if (selected) {
             drawRect(x + 3, y + h - 3, x + w - 3, y + h, bg);
         }

@@ -25,15 +25,10 @@ import dev.chunker.api.worldgen.GenerationWorld;
 import dev.chunker.api.worldgen.WorldGenRegion;
 import dev.chunker.area.ChunkPos;
 
-/**
- * One world and one generator configuration. Only the server manages claims. Workers receive
- * immutable coordinates and the futures of strictly earlier stages, never a world or a provider.
- */
 public class GenerationGraph implements AutoCloseable {
 
     private static final int MAX_NODES = 8192;
-    // A FULL request spans 23 columns in the widest input. Retain a direct slot for each
-    // nearby coordinate. Distant positions may alias and still resolve through the owning map.
+    // The widest FULL input spans 23 columns. Distant slot collisions fall back to the map.
     private static final int WIDTH = 32;
     private static final int MASK = WIDTH - 1;
 
@@ -223,8 +218,7 @@ public class GenerationGraph implements AutoCloseable {
                 group = new Claims();
                 claims.put(pos, group);
             } else if (missing == group.needsTerrain) continue;
-            // A retained population request can lose or regain a loaded corner between ticks.
-            // Only provider roots change. Consumed decoration claims must never be reissued.
+            // Refresh provider roots as corners load or unload. Never reissue decoration claims.
             group.needsTerrain = missing;
             for (var step : steps) {
                 if (step.providerOnly()) {
@@ -240,8 +234,7 @@ public class GenerationGraph implements AutoCloseable {
         }
     }
 
-    // Only a real provider load has an activation claim. A disk hint or a metadata-only
-    // rescan must not cause load callbacks or advertise a neighboring chunk as restored.
+    // Only provider loads get activation claims. Disk hints and metadata scans must never trigger load callbacks.
     public boolean restore(ChunkPos position) {
         checkOwner();
         if (closed || !position.valid() || loadingSteps.isEmpty() && loadingSnapshots.isEmpty()) return false;

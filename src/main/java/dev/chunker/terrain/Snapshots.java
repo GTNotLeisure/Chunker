@@ -82,18 +82,12 @@ public class Snapshots {
         }
     }
 
-    /**
-     * Captures a surface map from a chunk without triggering biome generation for missing columns.
-     * Safe to call on detached Anvil chunks from reader threads or on loaded chunks on the server thread.
-     */
+    /** Workers may read detached Anvil chunks. Read loaded chunks on the server. Never generate missing biomes. */
     public static MapSurface map(Chunk chunk) {
         return map(chunk, null);
     }
 
-    /**
-     * Captures a surface map into an optional reusable buffer.
-     * The caller must retain exclusive ownership of {@code reuse} until the returned surface is no longer needed.
-     */
+    /** Keep exclusive ownership of {@code reuse} for the lifetime of the returned surface. */
     public static MapSurface map(Chunk chunk, MapSurface reuse) {
         var surface = reuse == null ? new MapSurface() : reuse;
         if (reuse != null) {
@@ -146,13 +140,11 @@ public class Snapshots {
             }
             depth = Math.max(depth, layer + 1);
         }
-        // Clear unused lower layers in the reused buffer so leftover water or foliage from a previous chunk does not
-        // affect the fingerprint or encoded size.
+        // Stale water or foliage in the reused buffer would change the fingerprint and encoded size.
         if (reuse != null) Arrays.fill(surface.layers(), depth, MapSurface.MAX_LAYERS, null);
         return surface;
     }
 
-    // Holds off-thread section data scanned from a private, unloaded chunk created during stage-one Anvil loading.
     private static class Staged {
 
         private final TIntHashSet ids = new TIntHashSet();
@@ -220,8 +212,6 @@ public class Snapshots {
         return source.isEmpty() ? lighting(source, hasSky) : blocks(source, hasSky, ids);
     }
 
-    // Small direct-mapped cache for resolving raw block IDs (including aliases and missing IDs) or recording them
-    // during off-thread staging.
     private static class SectionIds {
 
         private final int[] keys = new int[64];
@@ -307,10 +297,7 @@ public class Snapshots {
             .voxel(state, hasSky ? source.getExtSkylightValue(x, y, z) : 0, source.getExtBlocklightValue(x, y, z));
     }
 
-    /**
-     * Builds an immutable identity map of blocks to their numeric IDs on the server thread
-     * so detached samplers do not have to query the live block registry.
-     */
+    /** Snapshot block IDs on the server to keep workers out of the live registry. */
     public static Map<Block, Integer> blockIds() {
         var ids = new IdentityHashMap<Block, Integer>();
         for (Object value : Block.blockRegistry) {

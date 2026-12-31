@@ -26,10 +26,6 @@ import rwg2.util.NoiseGenerator;
 import rwg2.world.ChunkGeneratorRealistic;
 import rwg2.world.ChunkManagerRealistic;
 
-/**
- * A window of independent, world-free RWG samplers per live manager. Only the owner can submit a new pass or consume
- * completed output. Generation never waits for the worker, even when a decorator loads the next chunk early.
- */
 public class RwgTerrain {
 
     public interface Source {
@@ -42,8 +38,7 @@ public class RwgTerrain {
         Columns chunker$columns();
     }
 
-    // These are the dense outputs used by carving, map generation and surface replacement. Interpolation
-    // scratch buffers stay with the sampler. The live generator keeps all of its original array identities.
+    // Keep interpolation buffers private and preserve the live generator's array identities.
     public record Columns(RealisticBiomeBase[] biomes, float[] heights, float[] beds, float[] mountains, float[] hosts,
         float[] rivers, float[] continents, byte[] volcanoes, float[] mapBiomes, int[] grid, float[] riverSample) {
 
@@ -297,8 +292,7 @@ public class RwgTerrain {
     public MapCandidates candidates(World world, int x, int z) {
         var plan = candidates(x, z);
         if (plan != null || disabled) return plan;
-        // The map pass can be ready even if terrain was generated synchronously. Reuse the
-        // single claimed plan for both caves and mineshafts in this provider call.
+        // Caves and mineshafts share one claim, even after synchronous terrain generation.
         var ready = MapPlanning.take(world, x, z);
         if (ready != null) {
             mapPlansCommitted++;

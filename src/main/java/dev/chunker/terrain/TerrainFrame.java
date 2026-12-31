@@ -2,12 +2,7 @@ package dev.chunker.terrain;
 
 import dev.chunker.area.ChunkPos;
 
-/**
- * Immutable terrain snapshot passed from the server thread to the encoder.
- * A surface frame stores one height and material per column, while a voxel frame preserves full 3D sections,
- * metadata, skylight, and block light without entities or tile-entity NBT.
- * Only populated chunk snapshots may replace saved terrain in a renderer; previews can use either layout.
- */
+/** Only populated frames may replace saved terrain in a renderer. */
 public record TerrainFrame(int dimension, ChunkPos pos, int[] biomes, long[] surface, long[][] sections, long[] details,
     boolean populated) {
 
@@ -57,9 +52,7 @@ public record TerrainFrame(int dimension, ChunkPos pos, int[] biomes, long[] sur
         return state << 18 | (long) (height + 1) << 9 | (water + 1);
     }
 
-    /**
-     * Encodes a vertical run of a single block state within a column; later spans may overlay earlier ones.
-     */
+    /** Later spans may overlay earlier spans in the same column. */
     public static long span(int index, int minY, int maxY, long state) {
         if (index < 0 || index >= COLUMNS || minY < 0 || maxY > 255 || minY > maxY)
             throw new IllegalArgumentException("Invalid detail range");

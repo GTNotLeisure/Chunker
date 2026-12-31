@@ -24,8 +24,7 @@ public abstract class MeteorNameMixin {
     @Unique
     private final MeteorRegionName[] chunker$names = new MeteorRegionName[16];
 
-    // AE2 also looks up the 3x3 neighborhood from its queue on the next world tick.
-    // Cache only immutable filenames, scoped to the encoder and the formatting locale.
+    // AE2 revisits these filenames next tick. Formatting depends on the encoder and locale.
     @WrapMethod(method = "encode(III)Ljava/lang/String;", require = 0)
     private String chunker$regionName(int dimension, int chunkX, int chunkZ, Operation<String> encode) {
         int x = chunkX >> bitScale, z = chunkZ >> bitScale;

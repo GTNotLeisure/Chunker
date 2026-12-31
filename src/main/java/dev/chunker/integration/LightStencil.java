@@ -4,7 +4,6 @@ import net.minecraft.world.chunk.NibbleArray;
 
 import dev.chunker.terrain.PackedNibbles;
 
-/** Six adjacent light values in ArchaicFix queue order. Only valid in a section interior. */
 public class LightStencil {
 
     private LightStencil() {}
@@ -15,12 +14,13 @@ public class LightStencil {
             && layout.chunker$sectionLayout();
     }
 
-    // Four directions share the center's half byte. The X neighbors use the opposite half.
+    /** Pack neighbors in ArchaicFix queue order. All six must be in the same section. */
     public static int neighbors(NibbleArray light, int x, int y, int z, int west) {
         var data = light.data;
         int index = y << 8 | z << 4 | x;
         int pair = index >> 1;
         int shift = (x & 1) << 2;
+        // Only the X neighbors use the opposite nibble.
         int other = shift ^ 4;
         return data[pair - 128] >>> shift & 15 | (data[pair + 128] >>> shift & 15) << 4
             | (data[pair - 8] >>> shift & 15) << 8

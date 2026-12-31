@@ -56,7 +56,7 @@ public class WayfarerImages implements MapImages {
     @Override
     public boolean ready(ChunkPos pos) {
         int rx = pos.x() >> 5, rz = pos.z() >> 5;
-        // Start all native background reads in parallel. The surface also prepares the plantless layer.
+        // Start both reads even if the surface is still pending.
         boolean surfaceReady = surface.prepareRegion(rx, rz);
         boolean biomesReady = biomes.prepareRegion(rx, rz);
         return surfaceReady && biomesReady;
@@ -92,8 +92,7 @@ public class WayfarerImages implements MapImages {
         } finally {
             COLORS.remove();
         }
-        // Mark server tiles as remote so Wayfarer never uploads them as the player's own exploration.
-        // A native redraw changes the timestamp or clears the remote flag, yielding ownership to Wayfarer.
+        // Mark server tiles as remote so Wayfarer never uploads them as local exploration.
         long time = System.currentTimeMillis();
         image.setChunkTime(x, z, time, true);
         ownership.remember(pos, false, time);

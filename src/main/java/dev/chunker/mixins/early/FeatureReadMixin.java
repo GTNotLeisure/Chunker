@@ -14,7 +14,6 @@ import dev.chunker.server.ChunkAccess;
 @Mixin({ WorldGenDungeons.class, WorldGenLiquids.class })
 public abstract class FeatureReadMixin {
 
-    // Only the lookup is shared. Every material test, liquid tick, chest and spawner uses the native generator.
     @Redirect(
         method = "generate",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/World;getBlock(III)Lnet/minecraft/block/Block;"),

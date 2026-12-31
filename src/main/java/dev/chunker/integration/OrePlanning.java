@@ -16,7 +16,6 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import dev.chunker.api.worldgen.GenerationSeries;
 import dev.chunker.server.ChunkAccess;
 
-/** Detached geometry for the two size-32 decorator passes. No world or live RNG enters the cursor. */
 public class OrePlanning {
 
     private static final int SIZE = 32;
@@ -161,7 +160,6 @@ public class OrePlanning {
             rows = Arrays.copyOf(scratch, count);
         }
 
-        // Only geometry crosses threads. A local sphere can still encounter a different live section after a write.
         private boolean singleSection(short[] scratch, int first, int end) {
             int head = scratch[first] & 65535;
             int x = x(head), y = y(head), z = z(head);

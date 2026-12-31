@@ -130,10 +130,7 @@ public class GenerationTask implements AutoCloseable {
         nextAllowed = System.nanoTime();
     }
 
-    /**
-     * Returns the chunk that will be targeted immediately after the current one, or null if unavailable.
-     * While a step is in progress, {@code next} still points to the current target until population succeeds.
-     */
+    /** During a step, {@code next} still points to the current chunk until population succeeds. */
     public ChunkPos following() {
         return following(1);
     }
@@ -168,10 +165,7 @@ public class GenerationTask implements AutoCloseable {
             .startsWith("csv:") || area.contains(pos.x(), pos.z()));
     }
 
-    /**
-     * Processes the next selected chunk and advances the checkpoint only after population succeeds.
-     * Limits the number of out-of-bounds chunks skipped per call so scheduling remains fair across tasks.
-     */
+    /** Advance the checkpoint only after population succeeds. Bound skipped chunks per call to keep tasks fair. */
     public boolean step(Consumer<ChunkPos> generator) throws IOException, ExecutionException, InterruptedException {
         if (state == State.PREPARING && !prepare()) return false;
         long now = System.nanoTime();

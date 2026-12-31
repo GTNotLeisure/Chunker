@@ -28,8 +28,7 @@ public abstract class RwgGrassMixin {
         return batch == null ? height : batch.grassStart(world, x, height, z);
     }
 
-    // Each of the three mutually exclusive loops draws all six offsets before any world access.
-    // Bind on the first draw so callbacks during the descent retain the original RNG.
+    // Bind on the first of six draws so callbacks during descent still see the original RNG.
     @Redirect(
         method = "func_76484_a",
         at = @At(value = "INVOKE", target = "Ljava/util/Random;nextInt(I)I"),

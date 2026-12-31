@@ -124,7 +124,6 @@ public class MapStream implements AutoCloseable {
         if (!pos.valid() || rescan) return;
         var region = new ChunkPos(pos.x() >> 5, pos.z() >> 5);
         if (changes.size() >= MAX_CHANGES && !changes.containsKey(region)) {
-            // If saves outpace a slow client, drop the change backlog and trigger a full disk rescan instead.
             changes.clear();
             rescan = true;
             return;
@@ -179,8 +178,6 @@ public class MapStream implements AutoCloseable {
             var pos = tile.pos();
             if (savedAgain(pos)
                 || recentlyUpdated.containsKey(pos) && world.theChunkProviderServer.chunkExists(pos.x(), pos.z())) {
-                // Skip stale tiles when a newer save is pending or a live surface update already covers the loaded
-                // chunk.
                 ready.removeFirst();
                 continue;
             }
@@ -191,8 +188,7 @@ public class MapStream implements AutoCloseable {
             ready.removeFirst();
         }
         if (wanted != null) schedule(policy);
-        // Request the next saved region while the last batches are still in flight. Live changes and IDLE
-        // must stay behind queued reads so a stale surface cannot overtake a save.
+        // Keep live changes and IDLE behind pending reads so stale surfaces cannot overtake a save.
         if (offered == null && remaining >= MapPacket.HEADER + Regions.SLOTS / 8) {
             if (wanted == null && reading.isEmpty() && ready.isEmpty()) offer(player, tick);
             else if (!live && changes.isEmpty() && regions != null && !rescan) {

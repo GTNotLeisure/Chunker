@@ -11,10 +11,8 @@ import net.minecraft.world.World;
 import dev.chunker.worldgen.GenerationRuntime;
 
 /**
- * A sequence of detached plans for inputs that first become known inside a live callback.
- * Register once during mod initialization. A stateful cursor is confined to a
- * single worker. Independent indexed results can be prepared concurrently. All inputs and
- * published values must be detached from live state and immutable.
+ * Register once during mod initialization. Each worker owns its cursor. Inputs and results must be immutable and
+ * independent of live state.
  */
 public class GenerationSeries<I, T> {
 
@@ -51,9 +49,8 @@ public class GenerationSeries<I, T> {
     }
 
     /**
-     * Register independent positions. The same snapshot may be read by several workers at
-     * once. Indices start at zero, may run out of order and may be skipped on a late claim.
-     * The server still consumes them in order through takeNext.
+     * Workers may share the snapshot, process zero-based indices out of order and skip late entries. The server
+     * consumes positions in order via takeNext.
      */
     public static <I, T> GenerationSeries<I, T> registerIndexed(String id, BiFunction<I, Integer, T> planner) {
         Objects.requireNonNull(planner);
@@ -83,7 +80,6 @@ public class GenerationSeries<I, T> {
         return id;
     }
 
-    /** Open an isolated cursor. Each participating worker owns its cursor. */
     public Cursor<T> open(I snapshot) {
         var cursor = Objects.requireNonNull(factory.apply(snapshot), id);
         return new Cursor<>() {
@@ -102,15 +98,15 @@ public class GenerationSeries<I, T> {
         };
     }
 
-    /** Submit an immutable snapshot on the server. A new submission retires the previous sequence. */
+    /** Start on the server. A new submission retires the previous sequence. */
     public boolean start(World world, I snapshot, int length) {
         if (length < 1 || length > MAX_LENGTH) throw new IllegalArgumentException("Invalid series length " + length);
         return GenerationRuntime.start(this, world, Objects.requireNonNull(snapshot), length);
     }
 
     /**
-     * Consume one position, including on a miss. Never waits. Validate the result against the
-     * current live inputs before use. A missing or mismatched result requires the native path.
+     * Advance without waiting, even on a miss. Fall back to native generation if the result is absent or no longer
+     * matches live inputs.
      */
     public Optional<T> takeNext(World world) {
         var result = GenerationRuntime.next(this, world);

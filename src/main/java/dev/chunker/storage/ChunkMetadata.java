@@ -60,10 +60,7 @@ public class ChunkMetadata {
         }
     }
 
-    /**
-     * A reusable, size-bounded reader for inspecting a chunk record in memory.
-     * Records that exceed the internal buffer fall back to a standard Anvil load.
-     */
+    /** Records larger than the buffer fall back to the Anvil loader. */
     public static class Probe extends DataInputStream {
 
         private final RecordBuffer record;
@@ -95,10 +92,7 @@ public class ChunkMetadata {
         return read(file, address, "TerrainPopulated", 1) > 0;
     }
 
-    /**
-     * Checks whether the stream contains a complete chunk record in the current format.
-     * Any incomplete, outdated, or unexpected record returns false so the caller falls back to a normal Anvil load.
-     */
+    /** Incomplete, outdated or unexpected records require a normal Anvil load. */
     public static boolean complete(DataInputStream input, int x, int z, long revision) throws IOException {
         if (input.readUnsignedByte() != 10) return false;
         input.readUTF();
@@ -204,8 +198,6 @@ public class ChunkMetadata {
             input.skipNBytes(bytes);
             planes |= plane;
         }
-        // Reject sections that are missing required planes or contain extended upper-bit planes without their
-        // corresponding lower planes.
         if ((planes & REQUIRED) != REQUIRED || (planes & (ADD | BLOCKS_HIGH)) == BLOCKS_HIGH
             || (planes & (BLOCKS_HIGH | BLOCKS_TOP)) == BLOCKS_TOP
             || (planes & (METADATA_HIGH | METADATA_TOP)) == METADATA_TOP) return -1;
@@ -243,7 +235,6 @@ public class ChunkMetadata {
                 return type == 1 ? input.readUnsignedByte() : input.readLong();
             skip(input, type, depth + 1, false);
         }
-        // Return -1 when the requested tag is missing so callers treat it as unpopulated or ineligible for trimming.
         return -1;
     }
 

@@ -20,8 +20,7 @@ public abstract class RwgOceanMixin {
     @Unique
     private Block chunker$fan;
 
-    // RWG checks Y 1 through 62 in order. Keep the original loop from the first candidate,
-    // including the kelp height jump and all changes made by coral callbacks.
+    // Resume at the first candidate so kelp height jumps and coral callbacks keep their original order.
     @ModifyVariable(method = "sanitizeColumn", at = @At(value = "STORE", ordinal = 0), index = 4, require = 0)
     private int chunker$coralStart(int start, World world, int x, int z) {
         var batch = ChunkAccess.populationBatch(world);

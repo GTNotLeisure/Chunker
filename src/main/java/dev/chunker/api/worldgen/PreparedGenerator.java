@@ -8,8 +8,8 @@ import net.minecraft.world.chunk.IChunkProvider;
 import cpw.mods.fml.common.IWorldGenerator;
 
 /**
- * Register this same instance with GameRegistry at the mod's normal weight. Forge still controls
- * dimensions, generator order and the live RNG. A commit that throws is never retried.
+ * Register this instance with GameRegistry at the usual weight. Forge controls the RNG and generator order.
+ * The adapter never retries a failed apply.
  */
 public interface PreparedGenerator<T> extends IWorldGenerator {
 

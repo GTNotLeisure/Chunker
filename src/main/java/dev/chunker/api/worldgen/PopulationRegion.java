@@ -4,10 +4,7 @@ import java.util.Optional;
 
 import net.minecraft.world.chunk.Chunk;
 
-/**
- * Read-only access during a server-side population capture. Copy what the planner needs and never retain
- * the region, chunks or their arrays. Queries consult the loaded index and cannot request a neighbor.
- */
+/** Read loaded chunks only during server-side capture. Never retain the region, chunks or their arrays. */
 public interface PopulationRegion {
 
     Chunk center();

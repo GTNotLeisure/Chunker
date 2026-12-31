@@ -10,11 +10,6 @@ import java.util.function.Supplier;
 
 import dev.chunker.area.ChunkPos;
 
-/**
- * A manager-local window of isolated generators. Only the server owns the slots and advances the
- * window. Workers can mutate only their detached output. A retired job keeps its slot until both
- * branches finish, even when a different request immediately claims the same coordinates.
- */
 public class TerrainPipeline<T extends TerrainPipeline.Worker> {
 
     public interface Worker {
@@ -26,8 +21,7 @@ public class TerrainPipeline<T extends TerrainPipeline.Worker> {
         void findOrigins(int x, int z);
     }
 
-    // Terrain is needed before surface replacement. A late origin probe may finish privately,
-    // but its buffers remain leased and the owner must use the native map pass instead.
+    // Use the native map pass if the origin probe is late.
     public record Terrain<T extends Worker> (T worker, boolean originsReady) {}
 
     private static class Job {
@@ -51,7 +45,6 @@ public class TerrainPipeline<T extends TerrainPipeline.Worker> {
                     worker.sampleBiomes(pos.x(), pos.z());
                     if (!retired) worker.buildTerrain(pos.x(), pos.z());
                 }, executor);
-                // A provider may obtain the shared structure reference plan at its original map hook.
                 if (externalOrigins) {
                     origins = CompletableFuture.completedFuture(null);
                     return;
@@ -94,7 +87,6 @@ public class TerrainPipeline<T extends TerrainPipeline.Worker> {
         this.factory = factory;
     }
 
-    // Positions are already ordered by first use. Reuse overlapping corners before assigning idle slots.
     public boolean schedule(List<ChunkPos> required, Executor executor) {
         return schedule(required, executor, ignored -> false);
     }
@@ -110,6 +102,7 @@ public class TerrainPipeline<T extends TerrainPipeline.Worker> {
                 return false;
             }
             if (!required.contains(job.pos)) job.retired = true;
+            // Both branches must release the worker before its slot can be reused.
             if (job.retired && job.finished()) slot.job = null;
         }
         for (var pos : required) {

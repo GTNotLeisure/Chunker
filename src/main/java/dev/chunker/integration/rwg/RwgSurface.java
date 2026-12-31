@@ -28,7 +28,7 @@ public class RwgSurface {
     private static final int HEIGHT = 256;
     private static final int GRID_SIDE = 64;
 
-    // Marker interface allowing these preview subclasses to bypass RWG's world initialization hooks.
+    // Detached samplers must skip world save initialization and leave the live noise selector untouched.
     public interface Detached {
     }
 
@@ -71,7 +71,6 @@ public class RwgSurface {
 
         @Override
         public RealisticBiomeBase getBiomeDataAt(int x, int z) {
-            // Cache samples on the 8-block lattice shared by terrain interpolation and vegetation placement.
             if (((x | z) & 7) != 0) return super.getBiomeDataAt(x, z);
             int slot = ((z >> 3) & (GRID_SIDE - 1)) * GRID_SIDE + ((x >> 3) & (GRID_SIDE - 1));
             var point = grid.get(slot);
@@ -83,7 +82,6 @@ public class RwgSurface {
 
         @Override
         public float getContinentValue(int x, int z) {
-            // Cache continent values from the height pass for reuse during river painting and local biome lookups.
             int index = (z & 15) * 16 + (x & 15);
             long key = ChunkPos.key(x, z);
             if (continentKeys[index] != key) {
@@ -214,7 +212,7 @@ public class RwgSurface {
 
     private long readColumn(int index) {
         int start = transpose(index) * HEIGHT;
-        // Scan upward first in case surface painters added snow layers or lava above the initial stone height.
+        // Painters can add snow or lava above the initial surface.
         int y = tops[index];
         while (y < HEIGHT - 1 && !isAir(blocks[start + y + 1])) y++;
         while (y > 0 && isAir(blocks[start + y])) y--;

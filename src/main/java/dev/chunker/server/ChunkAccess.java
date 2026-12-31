@@ -89,10 +89,6 @@ public class ChunkAccess {
         return reads;
     }
 
-    /**
-     * Opens a short-lived batch cache so loaded corner chunks can be reused across this tick's
-     * ordered generation steps.
-     */
     public Batch beginBatch() {
         checkThread();
         if (batch != null) throw new IllegalStateException("Generation batch already open");
@@ -119,7 +115,7 @@ public class ChunkAccess {
             return Thread.currentThread() == owner;
         }
 
-        // One pending constructor per provider. A nested generation can evict the hint, never reuse its buffers.
+        // Nested generation can replace the pending constructor hint but must never reuse its buffers.
         public void stageTerrain(int x, int z, Block[] blocks, byte[] metadata, TerrainSections sections) {
             if (!owned() || reading == null) return;
             terrainX = x;
@@ -189,8 +185,7 @@ public class ChunkAccess {
             recent[slot(chunk.xPosition, chunk.zPosition)] = chunk;
         }
 
-        // The native queues already own every position. Keep only world identities here so
-        // reads and native save barriers can consume a channel without us replaying it.
+        // Track worlds only. Native queues own the positions and may drain one channel during a read or save.
         private void trackLighting(WorldServer world) {
             if (BuriedLight.supported() && !lighting.contains(world)) lighting.add(world);
         }
@@ -209,8 +204,7 @@ public class ChunkAccess {
             loaded[localSlot(chunk.xPosition, chunk.zPosition)] = null;
         }
 
-        // Keep the provider's loaded chunks, never block states. A callback can change the very next voxel,
-        // including replacing the entire storage section. Misses must still go through normal world loading.
+        // Cache loaded chunks only. A callback can replace even the next cell or its entire section.
         private Chunk readable(World world, int x, int y, int z) {
             if (world != reading || (y & ~255) != 0
                 || x < -30_000_000
@@ -286,8 +280,7 @@ public class ChunkAccess {
             return end;
         }
 
-        // Grass and underground decorators descend through air and leaves before drawing offsets.
-        // Leave the lowest section to the original do-while loop, which stops before inspecting Y=0.
+        // Keep the lowest section in the vanilla loop, which stops before checking Y=0.
         public int grassStart(World world, int x, int y, int z) {
             if (y < 16 || Blocks.air.getClass() != BlockAir.class) return y;
             var chunk = readable(world, x, y, z);
@@ -302,8 +295,7 @@ public class ChunkAccess {
             return y;
         }
 
-        // A scatter spans at most four chunks. Include support and hanging blocks on both sides
-        // of its vertical range. Missing chunks and allocated sections always use the real loop.
+        // Include support and hanging blocks on both sides of the scatter range.
         public boolean emptyScatter(World world, int x, int y, int z) {
             return emptyVolume(world, x - 7, y - 4, z - 7, x + 7, y + 4, z + 7);
         }
@@ -389,8 +381,6 @@ public class ChunkAccess {
                 clear();
                 return true;
             }
-            // Loading a neighboring corner may have finished populating chunks in the frontier, so release any that are
-            // now done.
             var iterator = neighbors.iterator();
             while (iterator.hasNext()) {
                 var chunk = iterator.next();
@@ -455,10 +445,7 @@ public class ChunkAccess {
         throw new IllegalStateException("World has no Anvil region directory");
     }
 
-    /**
-     * Reads a chunk from memory or disk without registering it, creating empty region files,
-     * loading entities, or triggering terrain population.
-     */
+    /** Read without registering the chunk, creating region files, loading entities or triggering population. */
     public Chunk read(WorldServer world, ChunkPos pos) throws IOException {
         checkThread();
         var cached = recent(world, pos.x(), pos.z());
@@ -494,8 +481,7 @@ public class ChunkAccess {
         if (interrupted.containsKey(dimension))
             throw new IllegalStateException("Previous generation failed near " + interrupted.get(dimension));
         if (!canGenerate(world)) throw new IllegalStateException("Saving is disabled");
-        // Verify the southeast neighbor chunks can be read before generating, since a provider may mistake a failed
-        // Anvil read for an empty slot.
+        // A provider may mistake a failed Anvil read for a vacant corner.
         try {
             if (provider.currentChunkLoader instanceof AnvilChunkLoader loader) {
                 for (int i = 1; i < ChunkNeighborhood.GENERATE.size(); i++) {
@@ -518,15 +504,12 @@ public class ChunkAccess {
             if (batch != null) batch.trackLighting(world);
             if (cache) {
                 batch.reading = world;
-                // This is only a lookup hint. A concurrent server still has its own LOADING
-                // context and can always use native reads if another thread owns the hint.
+                // The shared hint is optional. Each server thread keeps its own LOADING context.
                 currentBatch = batch;
             }
             if (index != null) index.chunker$generating(true);
             var target = load(world, pos.x(), pos.z());
             if (!target.isTerrainPopulated) {
-                // In 1.7.10, terrain population requires all four chunks in the 2x2 southeast neighborhood to be
-                // loaded.
                 for (int i = 1; i < ChunkNeighborhood.GENERATE.size(); i++) {
                     var corner = ChunkNeighborhood.GENERATE.corner(pos, i);
                     load(world, corner.x(), corner.z());
@@ -539,8 +522,7 @@ public class ChunkAccess {
             populated = true;
             return target;
         } catch (RuntimeException | LinkageError error) {
-            // Forge marks a chunk as populated before mod callbacks complete, so stop generating in this dimension to
-            // avoid keeping a half-populated chunk.
+            // Forge marks chunks populated before callbacks finish. Stop this dimension on partial failure.
             interrupted.put(dimension, pos);
             Chunker.LOG.error(
                 "Generation interrupted near {} in dimension {}. Chunker stopped generation in this dimension. Check the save before restarting.",
@@ -549,7 +531,7 @@ public class ChunkAccess {
                 error);
             throw error;
         } finally {
-            // Restore this shared flag unconditionally, as some 1.7.10 generators only reset it on a normal return.
+            // Some generators restore this flag only on normal return.
             BlockFalling.fallInstantly = previousFalling;
             if (cache) {
                 if (currentBatch == batch) currentBatch = null;
@@ -574,18 +556,15 @@ public class ChunkAccess {
 
     @SubscribeEvent
     public void invalidateRead(ChunkEvent event) {
-        // Invalidate speculative reads on chunk events because ChunkDataEvent.Save fires before the loader writes the
-        // updated chunk.
+        // ChunkDataEvent.Save precedes the actual write, so chunk events must invalidate speculative reads.
         if (event.world instanceof WorldServer world) reads.invalidate(world, event.getChunk());
     }
 
     @SubscribeEvent
     public void onLoad(ChunkEvent.Load event) {
-        // Track chunks loaded synchronously during our generation (including by modded populators), while ignoring
-        // pre-existing and client chunks.
         if (!isOwnerThread() || !(event.world instanceof WorldServer world)) return;
         var chunk = event.getChunk();
-        // Evict any cached entry for this slot in case a mod replaces the chunk while a decorator is running.
+        // A decorator may replace a loaded chunk in place.
         if (batch != null) {
             batch.recent[batch.slot(chunk.xPosition, chunk.zPosition)] = null;
             batch.loaded[batch.localSlot(chunk.xPosition, chunk.zPosition)] = null;
@@ -638,10 +617,6 @@ public class ChunkAccess {
         }
     }
 
-    /**
-     * Retires completed or idle frontier chunks once per tick, including when a client stalls or
-     * a terrain scan finishes.
-     */
     public void maintain(IntPredicate watching) {
         manualEdges.values()
             .removeIf(edge -> edge.retire(true));
@@ -657,10 +632,7 @@ public class ChunkAccess {
         automaticEdges.clear();
     }
 
-    /**
-     * Drops tracked state when a dimension is unloading, leaving the final save and chunk unloads
-     * to the world's chunk provider.
-     */
+    /** The world provider owns the final save and unloads. */
     public void unload(int dimension) {
         if (batch != null) {
             var world = DimensionManager.getWorld(dimension);

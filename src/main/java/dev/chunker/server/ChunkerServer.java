@@ -207,7 +207,6 @@ public class ChunkerServer implements AutoCloseable {
                     budget.used();
                 }
             }
-            // Prefetch reads for the next tick once this tick's ordered generation steps have completed.
             if (budget.canPrefetch()) {
                 terrain.prefetch();
                 for (var world : revisit) {

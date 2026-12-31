@@ -15,7 +15,6 @@ import dev.chunker.server.ChunkAccess;
 @Mixin(World.class)
 public abstract class BuriedBlockMixin {
 
-    // Keep the complete Forge placement path, including all callbacks and notifications.
     @Redirect(
         method = "setBlock(IIILnet/minecraft/block/Block;II)Z",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/World;func_147451_t(III)Z", remap = false),

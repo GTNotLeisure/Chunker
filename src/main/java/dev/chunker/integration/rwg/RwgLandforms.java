@@ -17,8 +17,7 @@ public class RwgLandforms extends ContinentalNoise {
         Buffer chunker$landforms();
     }
 
-    // A dense pass already visits these columns. Transfer their samples with the heights so the live
-    // generator can query islands, caves and volcanoes without a second background pass.
+    // Dense sampling already computes these landforms alongside the heights.
     public static class Buffer {
 
         private final long seed;
@@ -122,12 +121,11 @@ public class RwgLandforms extends ContinentalNoise {
         try {
             pending = CompletableFuture.runAsync(() -> sample(x, z), executor);
         } catch (RejectedExecutionException ignored) {
-            // Drop the prefetch task if the executor is saturated rather than delaying the server.
+            // Prefetch is optional when the worker queue is full.
         }
     }
 
     private void sample(int x, int z) {
-        // Calling getValue computes the full landform for the column, including islands, caves, and volcanoes.
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) getValue(x + dx, z + dz);
         }
@@ -159,7 +157,7 @@ public class RwgLandforms extends ContinentalNoise {
         return true;
     }
 
-    // Called only by the owning thread; a successful swap transfers exclusive ownership of both column buffers.
+    // Only the owner may swap the two column buffers.
     public Object[] take(int x, int z, Object[] previous) {
         if (pending == null) return previous;
         int offset = (x - originX) | (z - originZ);

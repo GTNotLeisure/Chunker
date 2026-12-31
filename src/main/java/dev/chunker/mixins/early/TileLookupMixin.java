@@ -37,8 +37,6 @@ public abstract class TileLookupMixin {
         return chunk.getTileEntityUnsafe(x, y, z);
     }
 
-    // Cache only immutable local ChunkPosition keys during generation, leaving tile entity lookup and invalidation
-    // behavior unchanged.
     @Redirect(
         method = { "getTileEntityUnsafe", "func_150806_e" },
         at = @At(value = "NEW", target = "net/minecraft/world/ChunkPosition"),

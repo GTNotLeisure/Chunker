@@ -16,10 +16,6 @@ import dev.chunker.area.ChunkPos;
 import dev.chunker.terrain.TerrainPreparation.Windowed;
 import dev.chunker.worldgen.GenerationWindow;
 
-/**
- * The server resolves dependencies in traversal order. A populated target needs its own chunk
- * and the three southeast corners. Planning must never load a chunk or advance a checkpoint.
- */
 public class TerrainDispatcher implements AutoCloseable {
 
     private static final int THREADS = Math.min(
@@ -83,7 +79,6 @@ public class TerrainDispatcher implements AutoCloseable {
         return false;
     }
 
-    // Includes players who close the last stream and traversals that switch to stored chunks.
     public void tick() {
         if (active.isEmpty()) return;
         var iterator = active.values()

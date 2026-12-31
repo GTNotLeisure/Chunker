@@ -60,8 +60,7 @@ public abstract class SplotchesMixin {
         result.setReturnValue(true);
     }
 
-    // The air check and the list membership check use the same position with no intervening callbacks.
-    // Retain just this pair of reads. A provider miss must still perform both native lookups.
+    // No callback separates these two reads. A provider miss still needs both native lookups.
     @Redirect(
         method = "func_76484_a",
         at = @At(

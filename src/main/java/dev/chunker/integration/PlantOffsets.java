@@ -5,10 +5,6 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import dev.chunker.integration.RandomSeed.Advance;
 
-/**
- * Plant generators roll six consecutive power-of-two offsets before consulting the world. Reserve exactly those six
- * draws in the original Random, so block callbacks still see the correct state and can advance it themselves.
- */
 public class PlantOffsets {
 
     private static final PlantOffsets DISABLED = new PlantOffsets(null);
@@ -59,8 +55,7 @@ public class PlantOffsets {
         return RandomSeed.state(random);
     }
 
-    // A proven empty scatter has no placements, callbacks or variable-bound draws. Compose the
-    // Random transition by repeated squaring and reserve the entire sequence with a single CAS.
+    // An empty scatter has no callbacks or variable bounds, so one CAS can reserve all draws.
     public static boolean advanceEmpty(Random random, int attempts) {
         if (attempts <= 0) return false;
         var seed = stateOf(random);
@@ -70,8 +65,7 @@ public class PlantOffsets {
         return seed.compareAndSet(initial, jump.apply(initial));
     }
 
-    // Peek only across callback-free misses. The first uncertain candidate must still draw
-    // its coordinates in the generator, where placement may consume more random values.
+    // Stop before the first possible callback, which may consume additional draws.
     public static <T> int skipRejected(Random random, int attempts, int x, int y, int z, T context,
         Rejection<T> rejection) {
         return skipRejected(random, attempts, x, y, z, context, rejection, 62);
@@ -82,8 +76,7 @@ public class PlantOffsets {
         return skipRejected(random, attempts, x, y, z, context, rejection, 63);
     }
 
-    // Keep the 48-bit seed in the high bits. Long overflow then performs the modulo
-    // reduction, and each power-of-two draw needs only an unsigned shift.
+    // Keeping the seed in the high 48 bits makes overflow reduce it modulo 2^48.
     private static long advance(long state, Advance jump) {
         return state * jump.scale() + (jump.offset() << 16);
     }
@@ -112,13 +105,13 @@ public class PlantOffsets {
             long initial = seed.get();
             long state = initial << 16;
             long next = advance(state, SIXTH);
+            // Reserve all six offsets before any placement callback can advance the same RNG.
             if (!seed.compareAndSet(initial, next >>> 16)) {
                 // Do not begin another six-draw group in the middle of this one.
                 remaining = -1;
                 return random.nextInt(bound);
             }
-            // Independent affine transitions avoid a chain of six dependent multiplications.
-            // The sentinel keeps leading zeroes in the last few packed draws.
+            // The sentinel preserves leading zeroes in the packed draws.
             remaining = 1 << 18 | (int) (next >>> 61) << 15
                 | (int) (advance(state, FIFTH) >>> 61) << 12
                 | (int) (advance(state, FOURTH) >>> 61) << 9

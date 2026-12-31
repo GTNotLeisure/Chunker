@@ -24,7 +24,6 @@ public abstract class TallGrassMixin {
     @Shadow(remap = false)
     private Block tallGrass;
 
-    // Both decorators use the height left by the descent and the same 128-attempt patch.
     @ModifyVariable(method = "func_76484_a", at = @At("LOAD"), index = 7, require = 0)
     private int chunker$grassIndex(int index, World world, Random random, int x, int y, int z) {
         return PlantPatch.resume(world, random, x, y, z, index, 128, tallGrass);

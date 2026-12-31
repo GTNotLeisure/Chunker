@@ -18,10 +18,6 @@ import dev.chunker.area.ChunkPos;
 import dev.chunker.storage.ChunkMetadata;
 import dev.chunker.storage.Regions;
 
-/**
- * A bounded, detached disk input. Only the server may resolve queued writes or turn
- * the bytes into a chunk. The worker never receives a world, loader or live NBT tree.
- */
 public class AnvilInput {
 
     private static final int MAX_BYTES = 256 * 1024;
@@ -42,8 +38,7 @@ public class AnvilInput {
         }
     }
 
-    // The hook runs only if the loader fell through both pending and in-flight writes.
-    // Remove the scope before any subsequent decoder or callback can perform a nested lookup.
+    // After checking pending writes, clear the scope before decoding can trigger a nested read.
     public static boolean stopAtDisk(AnvilChunkLoader loader, World world, int x, int z) {
         var lookup = LOOKUP.get();
         if (lookup == null || lookup.input() != null || !lookup.matches(loader, world, x, z)) return false;
@@ -145,8 +140,7 @@ public class AnvilInput {
         if (ready == null || ready == POPULATED) {
             if (!queued && !exists(directory, pos)) return null;
         } else if (ready == VACANT) {
-            // A vacant slot was observed in an existing region. Consult its live index again after
-            // resolving the save queue. Never infer absence from a failed or incomplete read.
+            // Recheck the live region index after pending saves. A failed read never proves a slot is vacant.
             if (!saved(directory, pos)) return null;
         }
         boolean replay = ready != null && ready.bytes != null;

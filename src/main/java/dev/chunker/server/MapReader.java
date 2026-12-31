@@ -93,7 +93,6 @@ public class MapReader implements AutoCloseable {
 
     private static byte[] encode(MapSurface surface) {
         if (Thread.currentThread() instanceof ReaderThread reader) return surface.encode(reader.encoder);
-        // Callers outside the worker pool allocate a temporary Deflater and close it immediately after encoding.
         var temporary = new Deflater(Deflater.BEST_SPEED);
         try {
             return surface.encode(temporary);
@@ -128,7 +127,6 @@ public class MapReader implements AutoCloseable {
             .maximumSize(512)
             .expireAfterWrite(5, TimeUnit.SECONDS)
             .build();
-        // Periodically clean up expired entries so cached surfaces are released even when readers are idle.
         if (++maintenance >= 20) {
             maintenance = 0;
             if (recent != null) recent.cleanUp();
@@ -155,8 +153,6 @@ public class MapReader implements AutoCloseable {
             return;
         var pos = new ChunkPos(chunk.xPosition, chunk.zPosition);
         try {
-            // Wrap encoding in a shared FutureTask so only the first reader encodes the detached surface and others
-            // reuse the bytes.
             var surface = Snapshots.map(chunk, reusable.poll());
             cache.put(new Key(loader, pos), new FutureTask<>(() -> {
                 try {
@@ -188,7 +184,6 @@ public class MapReader implements AutoCloseable {
         var regions = new ArrayList<ChunkPos>();
         if (Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) return new ArrayDeque<>();
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new IOException(directory.toString());
-        // A replaced subscription can be cancelled even while enumerating a very large save.
         try (var files = Files.newDirectoryStream(directory, "r.*.*.mca")) {
             for (var file : files) {
                 if (!active.getAsBoolean()) return new ArrayDeque<>();

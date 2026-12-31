@@ -39,8 +39,7 @@ public class JourneyMap6Images extends JourneyMapImages<RegionImageSet.Key, Regi
         super(world, directory, executor, regions());
         day = MapType.day(dimension);
         night = MapType.night(dimension);
-        // JM5 and JM6 publish these classes under identical names with incompatible method descriptors.
-        // Resolve the JM6 signatures once per session and use its typed chunk and region models throughout.
+        // JourneyMap 5 and 6 share class names but use incompatible method descriptors.
         renderer = (dimension == -1 ? NetherSurfaceRenderer.class : SurfaceRenderer.class).getConstructor()
             .newInstance();
         render = SurfaceRenderer.class

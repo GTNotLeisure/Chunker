@@ -17,8 +17,6 @@ public record MapSurface(short[] biomes, long[][] layers) {
     private static final int LAYER_BYTES = COLUMNS * Long.BYTES;
     private static final ThreadLocal<Buffers> BUFFERS = ThreadLocal.withInitial(Buffers::new);
 
-    // Detached map surfaces may be processed on different threads, so each thread keeps its own bounded scratch buffers
-    // for encoding and decoding.
     private static class Buffers {
 
         private final ByteBuffer input = ByteBuffer.allocate(BIOME_BYTES + MAX_LAYERS * LAYER_BYTES);

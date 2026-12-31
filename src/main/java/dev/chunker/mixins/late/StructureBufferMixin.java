@@ -28,8 +28,7 @@ public abstract class StructureBufferMixin {
         return ChunkAccess.generatingIn(world) ? 0 : length;
     }
 
-    // Both generators only use the 65536-block buffer after passing the spawn check (at the 2-chunk search radius).
-    // Allocate it lazily per invocation so nested or substituted generators each get their own array.
+    // Only successful spawn checks need the buffer. Nested generators must have separate arrays.
     @Inject(method = "generate", at = @At(value = "CONSTANT", args = "intValue=2"), require = 1, allow = 1)
     private void chunker$allocateBuffer(CallbackInfo callback, @Local(ordinal = 0) LocalRef<Block[]> blocks) {
         if (blocks.get().length == 0) blocks.set(new Block[65536]);

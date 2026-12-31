@@ -289,7 +289,6 @@ public class ClientMaps extends CommandBase {
                 }
                 if (packet.kind() == Kind.OFFER) {
                     offer = inbox.remove();
-                    // Overlap native region reads with the server's offer round trip.
                     if (offer.data().length != 0) prepare(
                         new ChunkPos(
                             offer.pos()
@@ -304,7 +303,6 @@ public class ClientMaps extends CommandBase {
                 if (refresh && !follow) throw new IOException("Unrequested live surface");
                 if (packet.sequence() != processed + tiles.size() + 1)
                     throw new IOException("Out of order map surface");
-                // Region readiness is shared by adjacent tiles within a single client tick.
                 var pos = packet.pos();
                 long region = ChunkPos.key(pos.x() >> 5, pos.z() >> 5);
                 if (region != prepared && !prepare(pos, false)) break;

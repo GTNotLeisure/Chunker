@@ -17,9 +17,8 @@ import net.minecraft.world.chunk.IChunkProvider;
 import dev.chunker.worldgen.GenerationRuntime;
 
 /**
- * Register once during mod initialization. A planner must be pure, reentrant and return a non-null,
- * deeply immutable value. It can run speculatively, including for coordinates that are never generated.
- * Original Forge callbacks own all live effects and must handle a missing result.
+ * Register once during mod initialization. Planners must be pure and reentrant because they may run speculatively.
+ * Return deeply immutable, non-null results. Forge callbacks own live effects and must handle misses.
  */
 public class GenerationStep<T> {
 
@@ -70,19 +69,13 @@ public class GenerationStep<T> {
         return register(id, status, ChunkPyramid.GENERATION, false, enabled, inputs, planner);
     }
 
-    /**
-     * Root claims are needed only when providing new terrain. An explicit downstream dependency
-     * can still request this step at any valid position, including already loaded terrain.
-     */
+    /** Only new terrain gets a root claim. Dependencies may still request this step for loaded terrain. */
     public static <T> GenerationStep<T> registerProvider(String id, ChunkStatus status,
         Predicate<GenerationWorld> enabled, List<Input<?>> inputs, Function<WorldGenRegion, T> planner) {
         return register(id, status, ChunkPyramid.GENERATION, true, enabled, inputs, planner);
     }
 
-    /**
-     * A read-only step for active Anvil restores. A shared input for a neighboring coordinate
-     * can run without that coordinate being loaded. Its planner must not depend on live data.
-     */
+    /** Anvil restores are read-only. Neighbor inputs can run without loading their chunks. */
     public static <T> GenerationStep<T> registerLoading(String id, ChunkStatus status,
         Predicate<GenerationWorld> enabled, List<Input<?>> inputs, Function<WorldGenRegion, T> planner) {
         return register(id, status, ChunkPyramid.LOADING, false, enabled, inputs, planner);
@@ -104,9 +97,8 @@ public class GenerationStep<T> {
     }
 
     /**
-     * A root with an explicit, detached input supplied by a server callback. Unlike a speculative
-     * step, it survives a change of lookahead until claimed, replaced, evicted or invalidated.
-     * Its declared inputs are regular earlier steps and obey the same region rules.
+     * Explicit inputs survive lookahead changes until claimed, replaced, evicted or invalidated. Dependencies
+     * follow the usual region rules.
      */
     public static class Snapshot<I, T> {
 

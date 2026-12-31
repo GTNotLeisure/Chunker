@@ -51,8 +51,7 @@ public class TerrainUpdates {
 
     @SubscribeEvent
     public void saved(ChunkDataEvent.Save event) {
-        // Modded structures can modify chunks outside the vanilla 2x2 population area.
-        // Queue only the chunk coordinates here, since the Anvil loader has not finished writing the save yet.
+        // Structures may change distant chunks. Queue just the coordinates until Anvil finishes writing.
         if (!(event.world instanceof WorldServer world) || !access.isOwnerThread() || !terrain.watching()) return;
         var chunk = event.getChunk();
         if (chunk.isTerrainPopulated && chunk.isModified)

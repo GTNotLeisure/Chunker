@@ -119,8 +119,7 @@ public class RwgVegetation {
             }
             var decorator = decorator(base);
             int attempts = decorator == null ? 0 : Math.clamp(decorator.treesPerChunk, 0, 32);
-            // Match optional mod biomes by class name since their numeric IDs can be remapped, and cache the result
-            // once per world.
+            // Mods can remap numeric biome IDs.
             Form[] forms = switch (base.getClass()
                 .getSimpleName()) {
                 case "BiomeGenSacredSprings" -> new Form[] { Form.SACRED_OAK };
@@ -145,8 +144,7 @@ public class RwgVegetation {
             return new Decoration(attempts, forms, oasis, soil ? Block.getIdFromBlock(top) : -1);
         }
 
-        // Biomes O' Plenty subclasses shadow the vanilla decorator field with a more specific public field; use
-        // reflection to avoid a hard dependency.
+        // BOP subclasses shadow the vanilla decorator field.
         private static BiomeDecorator decorator(BiomeGenBase base) {
             for (var field : base.getClass()
                 .getFields()) {
@@ -155,16 +153,13 @@ public class RwgVegetation {
                 try {
                     if (field.get(base) instanceof BiomeDecorator decorator) return decorator;
                 } catch (IllegalAccessException ignored) {
-                    // Skip fields declared on non-public classes that cannot be accessed reflectively.
+                    // A public field can belong to an inaccessible class.
                 }
             }
             return base.theBiomeDecorator;
         }
     }
 
-    /**
-     * Snapshots registry-dependent block and biome decoration data once on the server thread.
-     */
     public RwgVegetation(long seed) {
         this.seed = seed;
         var random = new Random(seed);
@@ -201,9 +196,7 @@ public class RwgVegetation {
 
     public long[] sample(ChunkPos pos, long[] surface, RealisticBiomeBase[] biomeData, ChunkManagerRealistic manager) {
         var plot = new Plot(pos.x() << 4, pos.z() << 4, surface, biomeData, manager);
-        // Note that live Forge decoration hooks may consume extra RNG values compared to this preview.
-        // Population starts 8 blocks into each source chunk, so checking 4 origin chunks covers every intersecting tree
-        // crown.
+        // Forge hooks may advance the RNG. The eight-block offset gives four possible source chunks.
         for (int z = pos.z() - 1; z <= pos.z(); z++) {
             for (int x = pos.x() - 1; x <= pos.x(); x++) {
                 for (var plant : origin(manager, x, z).plants) plot.grow(plant);
@@ -457,8 +450,6 @@ public class RwgVegetation {
                     if (Math.abs(base - anchor) <= 2) y = anchor;
                 }
             } else {
-                // Skip crowns projected from neighboring chunks when the terrain height difference indicates an
-                // incompatible slope or riverbank.
                 y = plant.anchor(manager);
                 int edge = Math.clamp(dz, 0, 15) * 16 + Math.clamp(dx, 0, 15);
                 if (Math.abs(height(edge) - y) > radius + 2) return;
@@ -507,7 +498,6 @@ public class RwgVegetation {
         }
 
         private void shrub(int dx, int dz, int y, int random, int material, boolean snowy) {
-            // Match WorldGenShrub by building three progressively smaller square leaf layers with randomized corners.
             int firstX = Math.max(-2, -dx), lastX = Math.min(2, 15 - dx);
             int firstZ = Math.max(-2, -dz), lastZ = Math.min(2, 15 - dz);
             for (int oz = firstZ; oz <= lastZ; oz++) {

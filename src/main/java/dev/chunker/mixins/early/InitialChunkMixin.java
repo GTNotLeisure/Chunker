@@ -47,7 +47,6 @@ public abstract class InitialChunkMixin implements GeneratedChunk {
         return chunker$generated;
     }
 
-    // Forge keeps both metadata stores, the tile refresh, light handling, dirty flag and notifications.
     @WrapWithCondition(
         method = "func_150807_a",
         at = @At(
@@ -61,8 +60,7 @@ public abstract class InitialChunkMixin implements GeneratedChunk {
         return batch == null || !batch.writeBlock(chunk, section, x, y, z, block);
     }
 
-    // The delegated constructor has finished. Consume the block buffer once, then leave the
-    // original constructor epilogue intact. Other heights and custom chunks use the vanilla loop.
+    // Skip the fill loop only after the delegated constructor has initialized the chunk.
     @ModifyVariable(
         method = "<init>(Lnet/minecraft/world/World;[Lnet/minecraft/block/Block;[BII)V",
         at = @At(value = "STORE", ordinal = 0),
@@ -100,8 +98,6 @@ public abstract class InitialChunkMixin implements GeneratedChunk {
             for (int i = column << 8; i < end;) {
                 var block = blocks[i];
                 if (block == null || block == Blocks.air) {
-                    // RWG stores long uniform air runs above the surface. Stop at the first
-                    // different reference so caves and floating blocks keep constructor order.
                     do {
                         i++;
                     } while (i < end && blocks[i] == block);

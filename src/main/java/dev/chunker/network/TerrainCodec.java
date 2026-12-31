@@ -132,10 +132,7 @@ public class TerrainCodec {
         }
     }
 
-    /**
-     * Per-worker reusable codec with its own scratch buffers. A palette size of zero indicates
-     * that the section is stored in raw, unpaletted form.
-     */
+    /** A zero palette size denotes raw section data. */
     private static class SectionCodec {
 
         private final ByteBuffer buffer = ByteBuffer.allocate(CELLS * Long.BYTES);

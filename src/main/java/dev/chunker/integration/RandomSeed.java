@@ -4,7 +4,6 @@ import java.lang.reflect.Field;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** An optional exact Random transition. An inaccessible or replaced generator always stays native. */
 public class RandomSeed {
 
     protected static final long MULTIPLIER = 0x5DEECE66DL;
@@ -64,15 +63,13 @@ public class RandomSeed {
         }
     }
 
-    // BOP delegates nextInt to its parent, but inherits nextDouble and next from Random.
-    // Even when a volume is empty, consume the radius draws on the wrapper itself.
+    // BOP delegates nextInt to the parent but advances its own seed for nextDouble.
     public static boolean standardDoubles(Random random) {
         var type = random.getClass();
         return type == Random.class || type.getSuperclass() == Random.class && type.getName()
             .equals("biomesoplenty.common.utils.RandomForcedPositiveOwned");
     }
 
-    // BOP routes integer draws to the parent, but the wrapper has its own float and double stream.
     public static long readDoubles(Random random) {
         var seed = standardDoubles(random) ? seedOf(random) : null;
         return seed == null ? -1L : seed.get();

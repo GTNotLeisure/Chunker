@@ -8,7 +8,6 @@ import org.embeddedt.archaicfix.lighting.api.ILightingEngineProvider;
 
 import dev.chunker.server.ChunkAccess;
 
-/** Finish the two native FIFOs in sky then block order. Only loaded for the supported light engine. */
 public class GenerationLighting {
 
     public interface Queue {
@@ -17,6 +16,7 @@ public class GenerationLighting {
 
         boolean chunker$queuePair(int x, int y, int z);
 
+        /** Drain the sky queue before the block queue. */
         void chunker$finishLighting();
     }
 

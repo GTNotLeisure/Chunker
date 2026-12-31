@@ -4,10 +4,7 @@ import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.IChunkProvider;
 
-/**
- * Optional adapter for a mod's own provider. Activation runs in the real provideChunk call.
- * Implementations retain responsibility for events, biome storage, skylight and validation.
- */
+/** Providers handle validation, events, biome storage and skylight during activation in provideChunk. */
 public interface PreparedChunkProvider<T> extends IChunkProvider {
 
     World generationWorld();

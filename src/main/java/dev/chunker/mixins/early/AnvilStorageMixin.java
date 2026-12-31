@@ -62,8 +62,7 @@ public abstract class AnvilStorageMixin {
         GenerationRuntime.restore((AnvilChunkLoader) (Object) this, chunk);
     }
 
-    // Notify Chunker only after the chunk is queued for saving, since Forge fires ChunkDataEvent.Save beforehand and a
-    // failed save must not publish it.
+    // Forge fires ChunkDataEvent.Save even if the subsequent enqueue fails.
     @Inject(
         method = "saveChunk",
         at = @At(

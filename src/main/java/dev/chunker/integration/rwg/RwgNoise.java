@@ -98,7 +98,7 @@ public class RwgNoise {
             // Only one task writes to the sample arrays, and the server reads them only after the task completes.
             pending = submit(baseX, baseZ, seed, sampler, cells, samples, executor);
         } catch (RejectedExecutionException ignored) {
-            // Drop the prefetch if the executor is full so chunk encoding and delivery take priority.
+            // Encoding and delivery take priority over prefetch.
         }
     }
 
@@ -144,7 +144,6 @@ public class RwgNoise {
             || seed != cell.getSeed()
             || cell.getDistanceMethod() != 0) return null;
         var samples = ready();
-        // Verify that the precomputed warped coordinates match the caller's inputs before reusing cached samples.
         return samples != null && x + samples.offsets[dz] == u && z + samples.offsets[16 + dx] == v ? samples : null;
     }
 

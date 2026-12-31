@@ -62,7 +62,6 @@ public abstract class RwgBiomeMixin
     @Unique
     private RwgCells chunker$cells;
 
-    // Detached preview samplers must not initialize world save data or modify the live world's noise selector.
     @Redirect(
         method = "<init>(JZFF)V",
         at = @At(
@@ -125,8 +124,7 @@ public abstract class RwgBiomeMixin
     public void prepareTerrain(int chunkX, int chunkZ, Executor executor) {
         if (!getClass().equals(ChunkManagerRealistic.class)) return;
         var terrain = chunker$terrain();
-        // Population provides enough lead time for a complete pass. A last-minute request only needs the
-        // smaller river prefetch if the full pass has not finished.
+        // A late request can still prefetch rivers if the full pass is unavailable.
         if (terrain == null || !terrain.prepare(chunkX, chunkZ, executor, ChunkAccess.generating())) {
             if (chunker$noise == null) chunker$noise = new RwgNoise();
             chunker$noise.prepare(chunkX, chunkZ, perlin, cell, executor);
@@ -159,7 +157,6 @@ public abstract class RwgBiomeMixin
     @Inject(method = "calculateRiver(IIFF[F)F", at = @At("HEAD"), require = 0)
     private void chunker$bed(int x, int z, float strength, float height, float[] sample,
         CallbackInfoReturnable<Float> callback) {
-        // Pre-populate the river bed sample; RWG's method still applies volcano adjustments and the final blend.
         if (chunker$noise != null && strength < 0f
             && height > 59f
             && Float.isNaN(sample[2])

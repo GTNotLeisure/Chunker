@@ -81,8 +81,7 @@ public abstract class LightSpreadMixin {
     @Shadow
     protected abstract boolean nextItem();
 
-    // These audited types inherit both opacity methods from Block. Other subclasses may
-    // inspect the world or mutate it, even when the light level cannot change.
+    // Modded opacity methods can mutate the world even when light cannot change.
     @Unique
     private static boolean chunker$plainOpacity(Block block) {
         return block == Blocks.air && block.getClass() == BlockAir.class
@@ -118,8 +117,7 @@ public abstract class LightSpreadMixin {
         return LightingEngineHelpers.getLoadedChunk(provider, x, z);
     }
 
-    // ArchaicFix performs no writes in the first pass. Classify consecutive sky requests
-    // directly into its two initial queues and leave the application barriers untouched.
+    // The first ArchaicFix pass classifies sky requests without writing light.
     @Redirect(
         method = "processLightUpdatesForTypeInner",
         at = @At(
@@ -162,8 +160,7 @@ public abstract class LightSpreadMixin {
         return false;
     }
 
-    // A brightening pass is the last operation on this cursor. The next item invalidates
-    // its neighbor records. Within one column all six records share the same chunk.
+    // The next cursor invalidates all six neighbor records, which share one chunk inside a column.
     @Redirect(
         method = "processLightUpdatesForTypeInner",
         at = @At(
@@ -195,15 +192,13 @@ public abstract class LightSpreadMixin {
             spreadLightFromCursor(level, type);
             return;
         }
-        // Snapshot light before the first callback. Read each block only when its turn arrives.
-        // Legacy EnumFacing.WEST has a positive X offset. Match the engine's actual key order.
+        // Snapshot light before callbacks, then read blocks in queue order. Legacy WEST points toward +X.
         int west = neighborShifts[4] > 0 ? 1 : -1;
         int neighbors = LightStencil.neighbors(light, x, y, z, west);
         chunker$apply(level, type, neighbors, west, section, section, section);
     }
 
-    // The fourth iterator drains exactly one darkening level. Consume consecutive interior
-    // cells here and hand the first unsupported cursor back to the original loop unchanged.
+    // The fourth iterator drains one darkening level. Leave the first unsupported cursor for the native loop.
     @Redirect(
         method = "processLightUpdatesForTypeInner",
         at = @At(
@@ -249,8 +244,7 @@ public abstract class LightSpreadMixin {
             enqueueBrighteningFromCursor(level, EnumSkyBlock.Sky);
             return true;
         }
-        // Neighbor light is sampled once, but each block and its contextual opacity are
-        // resolved in the original order. A previous callback may have changed that block.
+        // An earlier opacity callback may have changed the next block.
         if (chunker$neighbor == null) chunker$neighbor = new MutableBlockPos();
         int next = 0;
         for (int side = 0; neighbors != 0; side++, neighbors >>>= 4) {
@@ -273,8 +267,7 @@ public abstract class LightSpreadMixin {
         return true;
     }
 
-    // Cross only vertical seams. Retain the exact references that the engine would have
-    // fetched, even if an earlier enqueue allocates a previously absent section.
+    // Keep the original section references across vertical seams, even if an enqueue allocates a missing section.
     @Unique
     private void chunker$seam(int level, EnumSkyBlock type, ExtendedBlockStorage middle, int x, int z) {
         int y = curPos.getY();

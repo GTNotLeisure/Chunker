@@ -23,7 +23,6 @@ import dev.chunker.server.ChunkAccess;
 import dev.chunker.terrain.GeneratedChunk;
 import dev.chunker.terrain.InitialSection;
 
-/** Prepare dark ranges on detached byte planes. Only the server can validate or use a range. */
 public class LightSources {
 
     private static final int WIDTH = 64;
