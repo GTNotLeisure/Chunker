@@ -1,19 +1,19 @@
 dependencies {
-    compileOnly("com.github.GTNewHorizons:GT5-Unofficial:5.09.54.277:dev") { transitive = false }
-    compileOnly(rfg.deobf("curse.maven:journeymap-32274:8879293"))
+    compileOnly("com.github.GTNewHorizons:GT5-Unofficial:5.09.54.279:dev") { transitive = false }
+    compileOnly(rfg.deobf("curse.maven:journeymap-32274:9939504"))
     compileOnly("info.journeymap:journeymap-api-forge:1.7.10-2.0.0") { transitive = false }
     compileOnly(rfg.deobf("maven.modrinth:journeymap:1.7.10-6.0.8+forge"))
     compileOnly(rfg.deobf("maven.modrinth:xaeros-minimap:21.10.44_Forge_1.7.10"))
     compileOnly(rfg.deobf("maven.modrinth:xaeros-world-map:1.14.1.33_Forge_1.7.10"))
     compileOnly("com.github.evgengoldwar:Wayfarer-s-Map:0.0.29:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:DistantHorizons:3.4.1.1-GTNH:dev") { transitive = false }
-    compileOnly("com.github.GTNewHorizons:Angelica:2.2.46:dev") { transitive = false }
+    compileOnly("com.github.GTNewHorizons:Angelica:2.2.53:dev") { transitive = false }
     compileOnly("maven.modrinth:archaicfix:0.8.2") { transitive = false }
     compileOnly("com.github.GTNewHorizons:Postea:1.2.9:dev") { transitive = false }
-    compileOnly("com.github.GTNewHorizons:Realistic-World-Gen-2:2.0.9:dev") { transitive = false }
-    compileOnly("ganymedes01.etfuturum:Et-Futurum-Requiem:2.6.66-GTNH:dev") { transitive = false }
-    compileOnlyApi("com.github.GTNewHorizons:GTNHLib:0.11.58:dev")
-    runtimeOnlyNonPublishable("com.github.GTNewHorizons:GTNHLib:0.11.58:dev")
+    compileOnly("com.github.GTNewHorizons:Realistic-World-Gen-2:2.0.10:dev") { transitive = false }
+    compileOnly("ganymedes01.etfuturum:Et-Futurum-Requiem:2.6.68-GTNH:dev") { transitive = false }
+    compileOnlyApi("com.github.GTNewHorizons:GTNHLib:0.11.60:dev")
+    runtimeOnlyNonPublishable("com.github.GTNewHorizons:GTNHLib:0.11.60:dev")
 }
 
 configurations.configureEach {
