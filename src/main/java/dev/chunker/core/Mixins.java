@@ -34,6 +34,10 @@ public enum Mixins implements IMixins {
         .addRequiredMod(Mods.HODGEPODGE)
         .setApplyIf(() -> "2.7.227".equals(version(Mods.HODGEPODGE)))
         .setPhase(Phase.LATE)),
+    COARSE_DIRT(new MixinBuilder().addCommonMixins("CoarseDirtMixin", "GeodeMixin", "DeepslateMixin")
+        .addRequiredMod(Mods.ET_FUTURUM)
+        .setApplyIf(Mixins::supportsGeodes)
+        .setPhase(Phase.LATE)),
     BIOME_WEIGHTS(new MixinBuilder()
         .addCommonMixins(
             "BiomeWeightsMixin",
@@ -126,6 +130,10 @@ public enum Mixins implements IMixins {
 
     public static boolean supportsOreLayers() {
         return "5.09.54.277".equals(version(Mods.GREGTECH));
+    }
+
+    public static boolean supportsGeodes() {
+        return "2.6.66-GTNH".equals(version(Mods.ET_FUTURUM));
     }
 
     private static boolean supportsRwgTerrain() {

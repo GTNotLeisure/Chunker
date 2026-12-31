@@ -25,6 +25,7 @@ import dev.chunker.client.ClientTerrain;
 import dev.chunker.config.ChunkerConfig;
 import dev.chunker.core.Mixins;
 import dev.chunker.integration.BuriedLight;
+import dev.chunker.integration.GeodePlanning;
 import dev.chunker.integration.LightSources;
 import dev.chunker.integration.OreLayers;
 import dev.chunker.integration.OrePlanning;
@@ -70,6 +71,7 @@ public class Chunker {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         if (BuriedLight.supported()) LightSources.plans();
+        if (Mixins.supportsGeodes()) GeodePlanning.planes();
         if (Mixins.supportsOreLayers()) OreLayers.series();
         MinecraftForge.ORE_GEN_BUS.register(new OrePlanning());
     }
