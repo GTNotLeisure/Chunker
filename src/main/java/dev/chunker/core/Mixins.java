@@ -10,7 +10,8 @@ public enum Mixins implements IMixins {
 
     FLAT_TERRAIN(new MixinBuilder().addCommonMixins("FlatTerrainMixin")
         .setPhase(Phase.EARLY)),
-    INITIAL_TERRAIN(new MixinBuilder().addCommonMixins("InitialSectionMixin", "InitialChunkMixin")
+    INITIAL_TERRAIN(new MixinBuilder()
+        .addCommonMixins("InitialSectionMixin", "InitialChunkMixin", "NibbleReadMixin")
         .setPhase(Phase.EARLY)),
     TILE_LOOKUP(new MixinBuilder().addCommonMixins("TileLookupMixin")
         .setPhase(Phase.EARLY)),
