@@ -18,6 +18,7 @@ public enum Mods implements IMod, ITargetMod {
     ARCHAIC_FIX("archaicfix"),
     APPLIED_ENERGISTICS("appliedenergistics2"),
     HODGEPODGE("hodgepodge"),
+    GREGTECH("gregtech"),
     POSTEA("postea"),
     BIOMES_O_PLENTY("BiomesOPlenty"),
     NEB("neb"),

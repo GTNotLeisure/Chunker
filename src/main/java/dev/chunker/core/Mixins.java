@@ -26,6 +26,10 @@ public enum Mixins implements IMixins {
         .addRequiredMod(Mods.ARCHAIC_FIX)
         .setApplyIf(() -> "0.8.2".equals(version(Mods.ARCHAIC_FIX)))
         .setPhase(Phase.LATE)),
+    STONE_TYPES(new MixinBuilder().addCommonMixins("StoneTypeMixin", "OreLayerMixin")
+        .addRequiredMod(Mods.GREGTECH)
+        .setApplyIf(Mixins::supportsOreLayers)
+        .setPhase(Phase.LATE)),
     CHUNK_LOOKUPS(new MixinBuilder().addCommonMixins("ChunkIndexMixin")
         .addRequiredMod(Mods.HODGEPODGE)
         .setApplyIf(() -> "2.7.227".equals(version(Mods.HODGEPODGE)))
@@ -118,6 +122,10 @@ public enum Mixins implements IMixins {
     public static boolean isJourneyMap6() {
         var version = version(Mods.JOURNEYMAP);
         return version.startsWith("6.") || version.contains("-6.");
+    }
+
+    public static boolean supportsOreLayers() {
+        return "5.09.54.277".equals(version(Mods.GREGTECH));
     }
 
     private static boolean supportsRwgTerrain() {
