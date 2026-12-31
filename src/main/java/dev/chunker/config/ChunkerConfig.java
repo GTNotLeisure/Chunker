@@ -161,7 +161,7 @@ public class ChunkerConfig {
 
         @Config.LangKey("chunker.config.reserveMillis")
         @Config.Comment("Milliseconds of headroom for adaptive scheduling.")
-        @Config.DefaultInt(4)
+        @Config.DefaultInt(2)
         @Config.RangeInt(min = 0, max = 49)
         @Config.Reloadable(Chunker.ID)
         private int reserveMillis;
@@ -181,9 +181,9 @@ public class ChunkerConfig {
         private int msptLimit;
 
         @Config.LangKey("chunker.config.workMillis")
-        @Config.Comment("Maximum terrain work budget per tick in milliseconds, even when TPS protection is disabled.")
-        @Config.DefaultInt(36)
-        @Config.RangeInt(min = 1, max = 100)
+        @Config.Comment("Set to 0 for automatic tick headroom, or 1-100 for a cap in ms. Zero uses 36 ms without adaptive TPS protection.")
+        @Config.DefaultInt(0)
+        @Config.RangeInt(min = 0, max = 100)
         @Config.Reloadable(Chunker.ID)
         private int workMillis;
 

@@ -109,6 +109,10 @@ public class ChunkerServer implements AutoCloseable {
         return budget.tps();
     }
 
+    public double budgetMillis() {
+        return budget.budgetMillis();
+    }
+
     public int mapPlayers() {
         return maps.players();
     }

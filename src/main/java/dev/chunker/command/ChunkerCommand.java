@@ -62,7 +62,7 @@ public class ChunkerCommand extends CommandBase {
         new PerformanceOption("minTPS", TickPolicy::minTPS, 1, 20),
         new PerformanceOption("adaptiveBudget", TickPolicy::adaptiveBudget),
         new PerformanceOption("msptLimit", TickPolicy::msptLimit, 10, 1000),
-        new PerformanceOption("workMillis", TickPolicy::workMillis, 1, 100),
+        new PerformanceOption("workMillis", TickPolicy::workMillis, 0, 100),
         new PerformanceOption("chunksPerTick", TickPolicy::chunksPerTick, 1, 128),
         new PerformanceOption("reserveMillis", TickPolicy::reserveMillis, 0, 49),
         new PerformanceOption("recoveryMillis", TickPolicy::recoveryMillis, 1, 100));
@@ -79,6 +79,7 @@ public class ChunkerCommand extends CommandBase {
 
         private String parse(ICommandSender sender, String argument, TickPolicy policy) {
             if (toggle()) return parseToggle(key, argument);
+            if ("workMillis".equals(key) && "auto".equalsIgnoreCase(argument)) return "0";
             int value = parseIntBounded(sender, argument, min, max);
             if ("minTPS".equals(key) && value > policy.targetTPS()
                 || "targetTPS".equals(key) && value < policy.minTPS())
@@ -275,6 +276,7 @@ public class ChunkerCommand extends CommandBase {
             .performance();
         if (args.length == 1) {
             message(sender, "performance.status", decimal(runtime.tps()), decimal(runtime.mspt()));
+            message(sender, "performance.budget", decimal(runtime.budgetMillis()));
             for (var option : PERFORMANCE) message(
                 sender,
                 "performance.value",
@@ -574,12 +576,15 @@ public class ChunkerCommand extends CommandBase {
                 else if (args.length == 3 && option.key()
                     .equalsIgnoreCase(args[1])) {
                         if (option.toggle()) options.addAll(List.of("true", "false", "on", "off"));
-                        else options.add(
-                            option.read()
-                                .apply(
-                                    runtime.settings()
-                                        .performance())
-                                .toString());
+                        else {
+                            if ("workMillis".equals(option.key())) options.add("auto");
+                            options.add(
+                                option.read()
+                                    .apply(
+                                        runtime.settings()
+                                            .performance())
+                                    .toString());
+                        }
                     }
             }
         } else if (args.length == 2 && TARGETED.contains(key)) {
