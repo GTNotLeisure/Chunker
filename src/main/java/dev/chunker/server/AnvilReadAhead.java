@@ -1,11 +1,8 @@
 package dev.chunker.server;
 
-import java.io.DataInputStream;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -13,21 +10,18 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
-import java.util.function.Supplier;
 
-import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.AnvilChunkLoader;
-import net.minecraft.world.chunk.storage.RegionFileCache;
 
 import com.gtnewhorizons.postea.utility.ChunkFixerUtility;
 
 import dev.chunker.Chunker;
+import dev.chunker.api.worldgen.ChunkStatus;
 import dev.chunker.area.ChunkPos;
 import dev.chunker.integration.Mods;
 import dev.chunker.storage.ChunkMetadata;
-import dev.chunker.storage.Regions;
 import dev.chunker.terrain.Snapshots;
 import dev.chunker.terrain.TerrainFrame;
 
@@ -40,75 +34,16 @@ public class AnvilReadAhead implements AutoCloseable {
 
     private record Key(WorldServer world, ChunkPos pos) {}
 
-    private record Prepared(Chunk chunk, Supplier<TerrainFrame> staged) {
-
-        private static final Prepared POPULATED = new Prepared(null, null);
-
-        private TerrainFrame capture() {
-            return staged == null ? Snapshots.capture(chunk) : staged.get();
-        }
-    }
-
-    private record Pending(AnvilChunkLoader loader, int tick, FutureTask<Prepared> read) {}
-
-    private enum Request {
-        CHUNK,
-        FRAME,
-        POPULATION
-    }
+    private record Pending(AnvilChunkLoader loader, int tick, FutureTask<AnvilInput> read) {}
 
     private static class ReaderThread extends Thread {
 
         private final ChunkMetadata.Probe buffer = new ChunkMetadata.Probe();
-        private Key checking;
-        private AnvilChunkLoader source;
-        private long revision;
-        private boolean complete;
 
         private ReaderThread(Runnable work) {
             super(work, "Chunker Anvil reader");
             setDaemon(true);
         }
-
-        private Prepared check(Key key, AnvilChunkLoader loader, long currentRevision) throws IOException {
-            var pos = key.pos();
-            if (!exists(loader, pos)) return null;
-            checking = key;
-            source = loader;
-            revision = currentRevision;
-            complete = false;
-            try {
-                var data = loader.loadChunk__Async(key.world(), pos.x(), pos.z());
-                if (data == null) return complete ? Prepared.POPULATED : null;
-                // If loadChunk__Async returned a Chunk, a pending save or custom loader took the normal Forge path
-                // instead of our stream probe.
-                return data[0] instanceof Chunk chunk && chunk.isAtLocation(pos.x(), pos.z())
-                    && chunk.isTerrainPopulated ? new Prepared(chunk, null) : null;
-            } finally {
-                checking = null;
-                source = null;
-            }
-        }
-    }
-
-    public static DataInputStream inspect(AnvilChunkLoader loader, World world, int x, int z, DataInputStream input)
-        throws IOException {
-        if (input == null || !(Thread.currentThread() instanceof ReaderThread reader) || reader.source != loader)
-            return input;
-        var key = reader.checking;
-        if (key == null || key.world() != world
-            || key.pos()
-                .x() != x
-            || key.pos()
-                .z() != z)
-            return input;
-        reader.checking = null;
-        try (input) {
-            reader.complete = reader.buffer.complete(input, x, z, reader.revision);
-        }
-        // Consume the stream for this speculative probe only; if the check is inconclusive, a full read will run on
-        // demand.
-        return null;
     }
 
     private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
@@ -146,43 +81,45 @@ public class AnvilReadAhead implements AutoCloseable {
     }
 
     public void request(WorldServer world, ChunkPos pos) {
-        request(world, pos, Request.CHUNK);
+        request(world, pos, false);
     }
 
     public void requestFrame(WorldServer world, ChunkPos pos) {
-        request(world, pos, Request.FRAME);
+        request(world, pos, false);
     }
 
     public void requestPopulation(WorldServer world, ChunkPos pos) {
-        request(world, pos, revision == UNKNOWN_REVISION ? Request.CHUNK : Request.POPULATION);
+        request(world, pos, revision != UNKNOWN_REVISION);
     }
 
-    private void request(WorldServer world, ChunkPos pos, Request request) {
+    private void request(WorldServer world, ChunkPos pos, boolean population) {
         if (pending.size() >= CAPACITY || workers.isShutdown()) return;
         var provider = world.theChunkProviderServer;
         if (!(provider.currentChunkLoader instanceof AnvilChunkLoader loader)
             || loader.getClass() != AnvilChunkLoader.class
             || provider.chunkExists(pos.x(), pos.z())) return;
         var key = new Key(world, pos);
-        if (pending.containsKey(key)) return;
-        boolean sky = !world.provider.hasNoSky;
-        var read = new FutureTask<Prepared>(() -> {
-            var lock = lifecycle.readLock();
-            lock.lock();
-            try {
-                if (!pending.containsKey(key)) return null;
-                if (request == Request.POPULATION && Thread.currentThread() instanceof ReaderThread reader)
-                    return reader.check(key, loader, revision);
-                var chunk = load(world, pos, loader);
-                // Drop the result if an intervening save or synchronous read invalidated this request while loading.
-                if (chunk == null || !chunk.isTerrainPopulated || !pending.containsKey(key)) return null;
-                return new Prepared(chunk, request == Request.FRAME ? Snapshots.stage(chunk, sky) : null);
-            } finally {
-                lock.unlock();
+        if (pending.containsKey(key) || AnvilInput.unwritten(world, loader, pos)) return;
+        var directory = loader.chunkSaveLocation;
+        var lock = lifecycle.readLock();
+        long expected = revision;
+        var read = new FutureTask<AnvilInput>(() -> {
+            var probe = population && Thread.currentThread() instanceof ReaderThread reader ? reader.buffer : null;
+            return AnvilInput.read(directory, pos, probe, expected);
+        }) {
+
+            @Override
+            public void run() {
+                lock.lock();
+                try {
+                    super.run();
+                } finally {
+                    lock.unlock();
+                }
             }
-        });
+        };
         var entry = new Pending(loader, tick, read);
-        pending.put(key, entry);
+        if (pending.putIfAbsent(key, entry) != null) return;
         try {
             workers.execute(read);
         } catch (RejectedExecutionException saturated) {
@@ -190,98 +127,83 @@ public class AnvilReadAhead implements AutoCloseable {
         }
     }
 
+    /** Plan storage and terrain together, without treating an outstanding read as a disk hit. */
+    public ChunkStatus persisted(WorldServer world, ChunkPos pos) {
+        var entry = pending.get(new Key(world, pos));
+        if (entry == null) {
+            requestPopulation(world, pos);
+            return ChunkStatus.EMPTY;
+        }
+        if (entry.loader() != world.theChunkProviderServer.currentChunkLoader) return ChunkStatus.EMPTY;
+        var ready = completed(entry);
+        if (ready == null || ready.vacant()) return ChunkStatus.EMPTY;
+        return ready.populated() ? ChunkStatus.FEATURES : ChunkStatus.TERRAIN;
+    }
+
     public Chunk read(WorldServer world, ChunkPos pos, AnvilChunkLoader loader, boolean target) throws IOException {
-        var ready = target ? take(world, pos, loader) : null;
-        return ready != null && ready.chunk() != null ? ready.chunk() : load(world, pos, loader);
+        // Neighbor verification may reuse an empty slot or raw payload. Preserve a populated
+        // marker for the target's own scan if no load event invalidates it first.
+        if (!target && !pending.isEmpty()) {
+            var entry = pending.get(new Key(world, pos));
+            var hint = entry == null ? null : completed(entry);
+            if (hint != null && hint.populated()) return load(world, pos, loader);
+        }
+        return AnvilInput.load(world, pos, loader, take(world, pos, loader, false));
     }
 
     public boolean takePopulated(WorldServer world, ChunkPos pos) {
-        var ready = takeUnloaded(world, pos);
-        if (ready == Prepared.POPULATED) populationHits++;
-        return ready != null;
-    }
-
-    public TerrainFrame takeFrame(WorldServer world, ChunkPos pos) {
-        var ready = takeUnloaded(world, pos);
-        return ready == null || ready.chunk() == null ? null : ready.capture();
-    }
-
-    private Prepared takeUnloaded(WorldServer world, ChunkPos pos) {
-        if (pending.isEmpty()) return null;
         var provider = world.theChunkProviderServer;
-        if (!(provider.currentChunkLoader instanceof AnvilChunkLoader loader) || provider.chunkExists(pos.x(), pos.z()))
-            return null;
-        return take(world, pos, loader);
-    }
-
-    private static boolean exists(AnvilChunkLoader loader, ChunkPos pos) throws IOException {
-        var path = Regions.file(
-            loader.chunkSaveLocation.toPath()
-                .resolve("region"),
-            pos.x(),
-            pos.z());
-        // RegionFileCache creates missing region files even on reads, so check on disk first to avoid creating empty
-        // files.
-        BasicFileAttributes attributes;
-        try {
-            attributes = Files.readAttributes(path, BasicFileAttributes.class);
-        } catch (NoSuchFileException missing) {
-            return false;
-        }
-        if (!attributes.isRegularFile()) throw new IOException("Expected an Anvil region file at " + path);
-        long length = attributes.size();
-        if (length < Regions.HEADER || length % Regions.SECTOR != 0) {
-            // File attributes can lag behind a recent write, so confirm the size through an open channel before
-            // rejecting the region.
-            try (var channel = Files.newByteChannel(path)) {
-                length = channel.size();
-            }
-            if (length < Regions.HEADER || length % Regions.SECTOR != 0)
-                throw new IOException("Incomplete Anvil region " + path);
-        }
+        if (pending.isEmpty() || !(provider.currentChunkLoader instanceof AnvilChunkLoader loader)
+            || provider.chunkExists(pos.x(), pos.z())) return false;
+        var ready = take(world, pos, loader, true);
+        if (ready == null || AnvilInput.unwritten(world, loader, pos)) return false;
+        populationHits++;
         return true;
     }
 
-    // Performs Forge's stage-one chunk deserialization only; registration, entities, and population stay on the server
-    // thread.
-    public static Chunk load(WorldServer world, ChunkPos pos, AnvilChunkLoader loader) throws IOException {
-        if (!exists(loader, pos)) return null;
-        Object[] data = loader.loadChunk__Async(world, pos.x(), pos.z());
-        if (data == null) {
-            // Some Anvil loaders return null for both missing chunks and read failures, so distinguish them via the
-            // region index.
-            if (RegionFileCache.createOrLoadRegionFile(loader.chunkSaveLocation, pos.x(), pos.z())
-                .isChunkSaved(pos.x() & 31, pos.z() & 31)) throw new IOException("Unreadable Anvil chunk at " + pos);
+    public TerrainFrame takeFrame(WorldServer world, ChunkPos pos) {
+        var provider = world.theChunkProviderServer;
+        if (pending.isEmpty() || !(provider.currentChunkLoader instanceof AnvilChunkLoader loader)
+            || provider.chunkExists(pos.x(), pos.z())) return null;
+        var ready = take(world, pos, loader, false);
+        if (ready == null || ready.vacant() || ready.populated()) return null;
+        try {
+            var chunk = AnvilInput.load(world, pos, loader, ready);
+            return chunk != null && chunk.isTerrainPopulated ? Snapshots.capture(chunk) : null;
+        } catch (IOException ignored) {
             return null;
         }
-        if (!(data[0] instanceof Chunk chunk) || !chunk.isAtLocation(pos.x(), pos.z()))
-            throw new IOException("Misplaced Anvil chunk at " + pos);
-        return chunk;
     }
 
-    private Prepared take(WorldServer world, ChunkPos pos, AnvilChunkLoader loader) {
-        if (pending.isEmpty()) return null;
-        var entry = pending.remove(new Key(world, pos));
-        if (entry == null) return null;
-        if (entry.loader() != loader || !entry.read()
-            .isDone()) {
-            discard(entry);
-            return null;
-        }
+    public static Chunk load(WorldServer world, ChunkPos pos, AnvilChunkLoader loader) throws IOException {
+        return AnvilInput.load(world, pos, loader, null);
+    }
+
+    private static AnvilInput completed(Pending entry) {
+        var read = entry.read();
+        if (!read.isDone() || read.isCancelled()) return null;
         try {
-            var result = entry.read()
-                .get();
-            if (result != null) hits++;
-            return result;
-        } catch (ExecutionException ignored) {
-            // Discard speculative read failures so the caller falls back to a normal synchronous read with standard
-            // error handling.
+            return read.get();
+        } catch (ExecutionException | CancellationException ignored) {
             return null;
         } catch (InterruptedException interrupted) {
             Thread.currentThread()
                 .interrupt();
             return null;
         }
+    }
+
+    private AnvilInput take(WorldServer world, ChunkPos pos, AnvilChunkLoader loader, boolean population) {
+        if (pending.isEmpty()) return null;
+        var key = new Key(world, pos);
+        var entry = pending.get(key);
+        if (entry == null) return null;
+        var result = entry.loader() == loader ? completed(entry) : null;
+        if (population && (result == null || !result.populated())) return null;
+        if (!pending.remove(key, entry)) return null;
+        if (result == null) discard(entry);
+        else hits++;
+        return result;
     }
 
     public void invalidate(WorldServer world, Chunk chunk) {
@@ -297,8 +219,7 @@ public class AnvilReadAhead implements AutoCloseable {
 
     public void unload(int dimension) {
         clear(dimension);
-        // Wait for any in-progress Anvil reads to finish, since cancelling futures cannot stop a read already inside
-        // the loader.
+        // Drain file reads already running when their claims were cancelled.
         var barrier = lifecycle.writeLock();
         barrier.lock();
         barrier.unlock();

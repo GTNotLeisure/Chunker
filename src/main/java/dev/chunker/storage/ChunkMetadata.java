@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.util.Arrays;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
 
@@ -35,8 +36,13 @@ public class ChunkMetadata {
 
         private boolean load(DataInputStream source) throws IOException {
             pos = 0;
+            count = buf.length;
             count = source.readNBytes(buf, 0, buf.length);
             return count < buf.length;
+        }
+
+        private byte[] snapshot() {
+            return count < buf.length ? Arrays.copyOf(buf, count) : null;
         }
 
         // Most skipped NBT tag names are plain ASCII; if non-ASCII bytes appear, leave the position unchanged so
@@ -73,6 +79,11 @@ public class ChunkMetadata {
 
         public boolean complete(DataInputStream source, int x, int z, long revision) throws IOException {
             return record.load(source) && ChunkMetadata.complete(this, x, z, revision);
+        }
+
+        /** Copy a fully buffered record for native decoding when the metadata alone was insufficient. */
+        public byte[] snapshot() {
+            return record.snapshot();
         }
     }
 
