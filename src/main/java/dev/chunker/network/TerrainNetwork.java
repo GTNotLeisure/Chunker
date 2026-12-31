@@ -78,8 +78,11 @@ public class TerrainNetwork {
         byte[] bytes = new byte[Protocol.REQUEST_BYTES];
         data.readBytes(bytes);
         var request = Request.read(bytes);
-        if (request != null && handler.netManager.isChannelOpen())
-            requests.merge(handler.netManager, new Updates(request, request), Updates::append);
+        var manager = handler.netManager;
+        if (request == null || !manager.isChannelOpen()) return;
+        requests.merge(manager, new Updates(request, request), Updates::append);
+        // A disconnect can remove the previous entry while this packet is being decoded.
+        if (!manager.isChannelOpen()) requests.remove(manager);
     }
 
     public Request poll(NetworkManager manager) {
