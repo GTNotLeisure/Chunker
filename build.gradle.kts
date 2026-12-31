@@ -50,4 +50,8 @@ val trimJar = tasks.register<Jar>("trimJar") {
     from("LICENSE")
     manifest.attributes("Main-Class" to "dev.chunker.trim.OfflineTrim")
 }
+tasks.named<Zip>("apiJar") {
+    exclude("**/*.java")
+}
+
 tasks.assemble { dependsOn(trimJar) }
