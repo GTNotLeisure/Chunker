@@ -11,6 +11,7 @@ import net.minecraftforge.common.config.Property;
 import com.gtnewhorizon.gtnhlib.config.Config;
 import com.gtnewhorizon.gtnhlib.config.ConfigurationManager;
 
+import cpw.mods.fml.common.Loader;
 import dev.chunker.Chunker;
 import dev.chunker.config.Settings.Mode;
 
@@ -235,9 +236,32 @@ public class ChunkerConfig {
     }
 
     public static synchronized File register() {
+        // GTNHLib rewrites the file on registration, removing unrecognized legacy categories.
+        var file = new File(
+            Loader.instance()
+                .getConfigDir(),
+            Chunker.ID + ".cfg");
+        if (file.isFile()) preserveMapRestrictions(new Configuration(file));
         ConfigurationManager.registerConfig(ChunkerConfig.class);
         return ConfigurationManager.getConfig(ChunkerConfig.class)
             .getConfigFile();
+    }
+
+    private static void preserveMapRestrictions(Configuration config) {
+        boolean changed = restrict(config, "journeymap", "enabled", false);
+        changed |= restrict(config, "journeymap", "operatorsOnly", true);
+        changed |= restrict(config, "client", "receiveMap", false);
+        changed |= restrict(config, "client", "refreshMap", false);
+        if (changed) config.save();
+    }
+
+    private static boolean restrict(Configuration config, String category, String key, boolean restricted) {
+        if (config.hasKey("maps", key) || !config.hasKey(category, key)) return false;
+        if (config.getCategory(category)
+            .get(key)
+            .getBoolean(restricted) != restricted) return false;
+        config.get("maps", key, restricted);
+        return true;
     }
 
     public static synchronized Settings load(File file) {

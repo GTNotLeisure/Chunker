@@ -57,7 +57,7 @@ Each dimension supports one active task at a time. Tasks that were running when 
 
 ### Map Mods
 
-Install the same Chunker build on both ends. Clients can use any of the map mods below. Multiple maps share one surface stream. Configure access, reception, overwrite and rate limits under **Mods → Chunker → Config → Map Mods** or the `maps` section of `config/chunker.cfg`. Earlier map settings are not migrated automatically.
+Install the same Chunker build on both ends. Clients can use any of the map mods below. Multiple maps share one surface stream. Configure access, reception, overwrite and rate limits under **Mods → Chunker → Config → Map Mods** or the `maps` section of `config/chunker.cfg`. When upgrading from the JourneyMap-only configuration, Chunker keeps sharing, reception and live updates disabled if you turned them off. It also preserves operator-only access. Explicit `maps` values take precedence. Review rate limits and overwrite settings separately.
 
 - **JourneyMap 5 or 6** uses the matching native surface renderer. Install one major version. Day and night tiles are protected separately by default.
 - **Wayfarer's Map** uses its native 2D surface and biome scanner. Cave and 3D layers stay untouched.
