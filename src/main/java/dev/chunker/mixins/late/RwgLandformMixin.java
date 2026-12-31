@@ -14,14 +14,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import dev.chunker.integration.rwg.RwgLandforms;
 import dev.chunker.integration.rwg.RwgLandforms.Geometry;
 import dev.chunker.server.ChunkAccess;
-import dev.chunker.terrain.TerrainFrame;
 import dev.chunker.terrain.TerrainPreparation;
-import rwg2.config.ContinentalConfig;
 import rwg2.util.ContinentalNoise;
-import rwg2.util.NoiseGeneratorWrapper;
 
 @Mixin(value = ContinentalNoise.class, remap = false)
-public abstract class RwgLandformMixin implements TerrainPreparation {
+public abstract class RwgLandformMixin implements TerrainPreparation, RwgLandforms.Source {
 
     @Shadow
     @Final
@@ -35,15 +32,19 @@ public abstract class RwgLandformMixin implements TerrainPreparation {
     @Final
     private ThreadLocal<?> landformSamples;
     @Unique
-    private Object[] chunker$columns;
-    @Unique
-    private int chunker$mode;
-    @Unique
-    private float chunker$volcanoChance;
+    private RwgLandforms.Buffer chunker$buffer;
 
     @Inject(method = "<init>(J)V", at = @At("RETURN"), require = 0)
     private void chunker$settings(long seed, CallbackInfo callback) {
-        if (getClass().equals(ContinentalNoise.class)) chunker$geometry = Geometry.current();
+        if (getClass().equals(ContinentalNoise.class)) {
+            chunker$geometry = Geometry.current();
+            chunker$buffer = new RwgLandforms.Buffer(seed, chunker$geometry);
+        }
+    }
+
+    @Override
+    public RwgLandforms.Buffer chunker$landforms() {
+        return chunker$buffer;
     }
 
     @Override
@@ -63,19 +64,8 @@ public abstract class RwgLandformMixin implements TerrainPreparation {
     private Object chunker$sample(ThreadLocal<?> local, int x, int z) {
         if (local != landformSamples) return local.get();
         if ((Object) this instanceof RwgLandforms detached) return detached.column(local, x, z);
-        if (!ChunkAccess.generating()) return local.get();
-        int mode = (NoiseGeneratorWrapper.useOpenSimplex ? 1 : 0)
-            | (ContinentalConfig.averageLandmarksPerTypeAndContinent > 0 ? 2 : 0)
-            | (ContinentalConfig.perContinentTaintedLand && ContinentalConfig.averageTaintedLandPerContinent > 0 ? 4
-                : 0);
-        if (chunker$columns == null || mode != chunker$mode
-            || chunker$volcanoChance != ContinentalConfig.largeIslandVolcanoChance) {
-            chunker$columns = new Object[TerrainFrame.COLUMNS];
-            chunker$mode = mode;
-            chunker$volcanoChance = ContinentalConfig.largeIslandVolcanoChance;
-        }
+        if (chunker$buffer == null || !chunker$buffer.collecting() && !ChunkAccess.generating()) return local.get();
         // RWG checks exact coordinates on every access, so each chunk column slot needs its own mutable sample object.
-        if (chunker$landforms != null) chunker$columns = chunker$landforms.take(x, z, chunker$columns);
-        return RwgLandforms.column(chunker$columns, local, x, z);
+        return chunker$buffer.column(local, x, z, chunker$landforms);
     }
 }

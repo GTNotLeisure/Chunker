@@ -8,8 +8,73 @@ import dev.chunker.terrain.TerrainFrame;
 import rwg2.config.ContinentalConfig;
 import rwg2.config.MigrationConfig;
 import rwg2.util.ContinentalNoise;
+import rwg2.util.NoiseGeneratorWrapper;
 
 public class RwgLandforms extends ContinentalNoise {
+
+    public interface Source {
+
+        Buffer chunker$landforms();
+    }
+
+    // A dense pass already visits these columns. Transfer their samples with the heights so the live
+    // generator can query islands, caves and volcanoes without a second background pass.
+    public static class Buffer {
+
+        private final long seed;
+        private final Geometry geometry;
+        private Object[] columns;
+        private int mode;
+        private float volcanoChance;
+        private boolean collecting;
+
+        public Buffer(long seed, Geometry geometry) {
+            this.seed = seed;
+            this.geometry = geometry;
+        }
+
+        public boolean collecting() {
+            return collecting;
+        }
+
+        private static int mode() {
+            return (NoiseGeneratorWrapper.useOpenSimplex ? 1 : 0)
+                | (ContinentalConfig.averageLandmarksPerTypeAndContinent > 0 ? 2 : 0)
+                | (ContinentalConfig.perContinentTaintedLand && ContinentalConfig.averageTaintedLandPerContinent > 0 ? 4
+                    : 0);
+        }
+
+        public Object column(ThreadLocal<?> local, int x, int z, RwgLandforms fallback) {
+            int current = mode();
+            if (columns == null || current != mode || volcanoChance != ContinentalConfig.largeIslandVolcanoChance) {
+                columns = new Object[TerrainFrame.COLUMNS];
+                mode = current;
+                volcanoChance = ContinentalConfig.largeIslandVolcanoChance;
+            }
+            if (fallback != null) columns = fallback.take(x, z, columns);
+            return RwgLandforms.column(columns, local, x, z);
+        }
+
+        public void collect() {
+            collecting = true;
+        }
+
+        // Only the owner may exchange arrays, after completion and before submitting the next pass.
+        public void transferTo(Buffer target) {
+            if (!collecting || target == null
+                || target.collecting
+                || columns == null
+                || seed != target.seed
+                || !geometry.equals(target.geometry)
+                || mode != mode()
+                || volcanoChance != ContinentalConfig.largeIslandVolcanoChance) return;
+            var previous = target.columns;
+            target.columns = columns;
+            columns = target.mode == mode && target.volcanoChance == volcanoChance ? previous : null;
+            target.mode = mode;
+            target.volcanoChance = volcanoChance;
+        }
+    }
 
     public record Geometry(float minWidth, float maxWidth, float oceanWidth, float oceanGap, float oceanFraction,
         float minIsland, float maxIsland, float islands, float volcanoes, float landmarks, boolean tainted,

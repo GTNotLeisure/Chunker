@@ -52,6 +52,14 @@ public class RwgCells {
             && border(normalized(window.thirdDistanceSquared) - nearest, junctionWidth) == 0f;
     }
 
+    public void river(long worldSeed, double x, double z, float[] tunnels, float[] junctions, int index) {
+        var window = sample(worldSeed, x, z, true);
+        double nearest = normalized(window.firstDistanceSquared);
+        // Both native methods normalize before subtracting. Preserve the final float negation, including -0.0f.
+        tunnels[index] = -border(normalized(window.secondDistanceSquared) - nearest, 9D / 1250D);
+        junctions[index] = -border(normalized(window.thirdDistanceSquared) - nearest, 60D / 1250D);
+    }
+
     private static double normalized(double squared) {
         // Normalize each distance before subtracting to match RWG's floating-point rounding.
         return Math.sqrt(squared) / SQRT_TWO;

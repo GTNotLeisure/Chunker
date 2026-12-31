@@ -65,7 +65,7 @@ public class RwgNoise {
         return simplex ? new OpenSimplexNoise(seed) : new PerlinNoise(seed);
     }
 
-    private static boolean supports(NoiseGenerator noise) {
+    public static boolean supports(NoiseGenerator noise) {
         return noise.getClass() == PerlinNoise.class || noise.getClass() == OpenSimplexNoise.class
             || noise.getClass() == NoiseGeneratorWrapper.class;
     }

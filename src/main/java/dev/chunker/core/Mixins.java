@@ -59,11 +59,17 @@ public enum Mixins implements IMixins {
         .addRequiredMod(Mods.APPLIED_ENERGISTICS)
         .setApplyIf(() -> "rv3-beta-1104-GTNH".equals(version(Mods.APPLIED_ENERGISTICS)))
         .setPhase(Phase.LATE)),
-    RWG_TERRAIN(
-        new MixinBuilder().addCommonMixins("RwgTerrainMixin", "RwgLandformMixin", "RwgBiomeMixin", "RwgRegionMixin")
-            .addRequiredMod(Mods.RWG2)
-            .setApplyIf(Mixins::supportsRwgTerrain)
-            .setPhase(Phase.LATE)),
+    RWG_TERRAIN(new MixinBuilder()
+        .addCommonMixins(
+            "RwgTerrainMixin",
+            "RwgLandformMixin",
+            "RwgBiomeMixin",
+            "RwgRegionMixin",
+            "RwgGrassMixin",
+            "RiverStrengthMixin")
+        .addRequiredMod(Mods.RWG2)
+        .setApplyIf(Mixins::supportsRwgTerrain)
+        .setPhase(Phase.LATE)),
     RWG_CORAL(new MixinBuilder().addCommonMixins("RwgOceanMixin")
         .addRequiredMod(Mods.RWG2)
         .addRequiredMod(Mods.BIOMES_O_PLENTY)
@@ -73,7 +79,7 @@ public enum Mixins implements IMixins {
         .addRequiredMod(Mods.VILLAGE_NAMES)
         .setApplyIf(() -> "4.5.22-GTNH".equals(version(Mods.VILLAGE_NAMES)))
         .setPhase(Phase.LATE)),
-    RWG_VINES(new MixinBuilder().addCommonMixins("RwgRiversMixin", "RwgVinesMixin")
+    RWG_VINES(new MixinBuilder().addCommonMixins("RwgRiversMixin", "RwgVinesMixin", "RiverLandmarkMixin")
         .addRequiredMod(Mods.RWG2)
         .addRequiredMod(Mods.ET_FUTURUM)
         .setApplyIf(Mixins::supportsRwgTerrain)
