@@ -1,5 +1,6 @@
 package dev.chunker.mixins.early;
 
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
@@ -20,6 +21,21 @@ public abstract class TileLookupMixin {
 
     @Unique
     private static final ChunkPosition[][] chunker$positions = new ChunkPosition[256][];
+
+    // Forge checks for phantom tile entities after breakBlock. An empty map cannot have one to invalidate.
+    @Redirect(
+        method = "func_150807_a",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/world/chunk/Chunk;getTileEntityUnsafe(III)Lnet/minecraft/tileentity/TileEntity;",
+            ordinal = 0),
+        remap = false,
+        require = 0)
+    private TileEntity chunker$checkRemovedBlock(Chunk chunk, int x, int y, int z) {
+        if (chunk.getClass() == Chunk.class && ChunkAccess.generatingIn(worldObj) && chunk.chunkTileEntityMap.isEmpty())
+            return null;
+        return chunk.getTileEntityUnsafe(x, y, z);
+    }
 
     // Cache only immutable local ChunkPosition keys during generation, leaving tile entity lookup and invalidation
     // behavior unchanged.

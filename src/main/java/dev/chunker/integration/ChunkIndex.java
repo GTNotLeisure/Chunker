@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 public class ChunkIndex extends Long2ObjectOpenHashMap<Object> implements GenerationIndex {
 
     private final int[] slots = new int[16 * 16];
+    private int lastSlot;
     private boolean generating;
 
     @Override
@@ -16,9 +17,18 @@ public class ChunkIndex extends Long2ObjectOpenHashMap<Object> implements Genera
 
     @Override
     public Object get(long position) {
-        if (!generating || position == 0) return super.get(position);
+        // Only the live key can validate a hint after a removal or resize. Zero has a dedicated slot.
+        int last = lastSlot & mask;
+        return position != 0 && key[last] == position ? value[last] : lookup(position);
+    }
+
+    private Object lookup(long position) {
+        if (position == 0) return containsNullKey ? value[n] : defRetValue;
+        if (!generating) return super.get(position);
         int index = locate(position);
-        return index < 0 ? defRetValue : value[index];
+        if (index < 0) return defRetValue;
+        lastSlot = index;
+        return value[index];
     }
 
     @Override
@@ -29,11 +39,13 @@ public class ChunkIndex extends Long2ObjectOpenHashMap<Object> implements Genera
 
     private int locate(long position) {
         // Only cache the table slot index; always verify the key in case entries moved or the table resized.
-        int x = (int) position, z = (int) (position >>> 32);
-        int hint = (z & 15) << 4 | x & 15;
+        int hint = ((int) (position >>> 32) & 15) << 4 | (int) position & 15;
         int index = slots[hint] & mask;
-        if (key[index] == position) return index;
-        index = (int) HashCommon.mix(position) & mask;
+        return key[index] == position ? index : findSlot(position, hint);
+    }
+
+    private int findSlot(long position, int hint) {
+        int index = (int) HashCommon.mix(position) & mask;
         while (key[index] != position) {
             if (key[index] == 0) return -1;
             index = (index + 1) & mask;

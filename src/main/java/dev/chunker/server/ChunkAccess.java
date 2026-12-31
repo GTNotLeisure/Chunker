@@ -9,23 +9,36 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.IntPredicate;
 
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockAir;
 import net.minecraft.block.BlockFalling;
+import net.minecraft.init.Blocks;
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraft.world.chunk.storage.AnvilChunkLoader;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.event.world.ChunkEvent;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.registry.GameRegistry;
 import dev.chunker.Chunker;
+import dev.chunker.api.worldgen.ChunkStatus;
 import dev.chunker.area.ChunkPos;
+import dev.chunker.integration.ExtendedBlocks;
+import dev.chunker.integration.SectionStorage;
 import dev.chunker.terrain.GenerationIndex;
+import dev.chunker.terrain.InitialSection;
+import dev.chunker.terrain.TerrainSections;
+import dev.chunker.worldgen.ChunkNeighborhood;
+import dev.chunker.worldgen.GenerationRuntime;
 
 public class ChunkAccess {
 
@@ -33,8 +46,11 @@ public class ChunkAccess {
     private static final int FRONTIER_LIMIT = 128;
     private static final int FRONTIER_IDLE_TICKS = 40;
     private static final ThreadLocal<WorldServer> LOADING = new ThreadLocal<>();
+    private static volatile Batch currentBatch;
+    private static final LongAdder FEATURE_WRITES = new LongAdder();
 
     private final Thread owner = Thread.currentThread();
+    private final Block contextualBlock = GameRegistry.findBlock("kubatech", "kubablocks");
     private final List<Chunk> borrowed = new ArrayList<>();
     private final Map<Integer, Chunk> anchors = new HashMap<>();
     private final Map<Integer, Frontier> manualEdges = new HashMap<>();
@@ -44,11 +60,23 @@ public class ChunkAccess {
     private Batch batch;
 
     public static boolean generating() {
-        return LOADING.get() != null;
+        var batch = currentBatch;
+        return batch != null && batch.owned() || LOADING.get() != null;
     }
 
     public static boolean generatingIn(World world) {
-        return world != null && world == LOADING.get();
+        if (world == null) return false;
+        var batch = currentBatch;
+        return world == (batch != null && batch.owned() ? batch.reading : LOADING.get());
+    }
+
+    public static Batch populationBatch(World world) {
+        var active = currentBatch;
+        return active != null && active.owned() && active.reading == world ? active : null;
+    }
+
+    public static long featureWrites() {
+        return FEATURE_WRITES.sum();
     }
 
     public boolean generating(WorldServer world) {
@@ -73,8 +101,82 @@ public class ChunkAccess {
     public class Batch implements AutoCloseable {
 
         private final Chunk[] recent = new Chunk[64];
+        private final Chunk[] loaded = new Chunk[16];
+        private WorldServer reading;
+        private TerrainSections terrain;
+        private Block[] terrainBlocks;
+        private byte[] terrainMetadata;
+        private int terrainX, terrainZ;
+        private int centerX, centerZ, writes;
+        private boolean populating;
 
         private Batch() {}
+
+        private boolean owned() {
+            return Thread.currentThread() == owner;
+        }
+
+        // One pending constructor per provider. A nested generation can evict the hint, never reuse its buffers.
+        public void stageTerrain(int x, int z, Block[] blocks, byte[] metadata, TerrainSections sections) {
+            if (!owned() || reading == null) return;
+            terrainX = x;
+            terrainZ = z;
+            terrainBlocks = blocks;
+            terrainMetadata = metadata;
+            terrain = sections;
+        }
+
+        public TerrainSections takeTerrain(int x, int z, Block[] blocks, byte[] metadata) {
+            if (!owned() || reading == null
+                || x != terrainX
+                || z != terrainZ
+                || blocks != terrainBlocks
+                || metadata != terrainMetadata) return null;
+            var result = terrain;
+            clearTerrain();
+            return result;
+        }
+
+        private void clearTerrain() {
+            terrain = null;
+            terrainBlocks = null;
+            terrainMetadata = null;
+        }
+
+        // A nested population owns its own write radius until it returns, even on an exception.
+        public void populate(int x, int z, Runnable callback) {
+            if (!owned() || reading == null) throw new IllegalStateException("Outside generation");
+            int previousX = centerX, previousZ = centerZ;
+            boolean previous = populating;
+            centerX = x;
+            centerZ = z;
+            populating = true;
+            try {
+                callback.run();
+            } finally {
+                centerX = previousX;
+                centerZ = previousZ;
+                populating = previous;
+            }
+        }
+
+        public boolean writeBlock(Chunk chunk, ExtendedBlockStorage section, int x, int y, int z, Block block) {
+            int radius = ChunkStatus.FEATURES.writeRadius();
+            if (!populating || !owned()
+                || chunk.worldObj != reading
+                || chunk.getClass() != Chunk.class
+                || !chunk.isChunkLoaded
+                || reading.captureBlockSnapshots
+                || reading.restoringBlockSnapshots
+                || Math.abs((long) chunk.xPosition - centerX) > radius
+                || Math.abs((long) chunk.zPosition - centerZ) > radius
+                || ((x | y | z) & ~15) != 0
+                || section.getClass() != ExtendedBlockStorage.class
+                || !(section instanceof InitialSection storage)
+                || !storage.chunker$writeBlock(y << 8 | z << 4 | x, block)) return false;
+            writes++;
+            return true;
+        }
 
         private int slot(int x, int z) {
             return ((z & 3) << 4) | (x & 15);
@@ -84,9 +186,153 @@ public class ChunkAccess {
             recent[slot(chunk.xPosition, chunk.zPosition)] = chunk;
         }
 
+        private int localSlot(int x, int z) {
+            return (x & 3) | (z & 3) << 2;
+        }
+
         private void forget(Chunk chunk) {
             int slot = slot(chunk.xPosition, chunk.zPosition);
             if (recent[slot] == chunk) recent[slot] = null;
+            loaded[localSlot(chunk.xPosition, chunk.zPosition)] = null;
+        }
+
+        // Keep the provider's loaded chunks, never block states. A callback can change the very next voxel,
+        // including replacing the entire storage section. Misses must still go through normal world loading.
+        private Chunk readable(World world, int x, int y, int z) {
+            if (world != reading || (y & ~255) != 0
+                || x < -30_000_000
+                || x >= 30_000_000
+                || z < -30_000_000
+                || z >= 30_000_000) return null;
+            return loadedChunk(x >> 4, z >> 4);
+        }
+
+        public Block block(World world, int x, int y, int z) {
+            var block = loadedBlock(world, x, y, z);
+            return block == null ? world.getBlock(x, y, z) : block;
+        }
+
+        // A miss must be distinguishable from air for callers that need the original load sequence.
+        public Block loadedBlock(World world, int x, int y, int z) {
+            var chunk = readable(world, x, y, z);
+            if (chunk == null) return null;
+            var block = ExtendedBlocks.read(chunk, x & 15, y, z & 15);
+            // GregTech records the last World.getBlock position for KubaBlock material queries.
+            return block == contextualBlock && block != Blocks.air ? null : block;
+        }
+
+        // A column is valid only for adjacent reads with no intervening callback.
+        public Chunk loadedColumn(int x, int z) {
+            return reading != null && owned() ? readable(reading, x, 0, z) : null;
+        }
+
+        public int metadata(World world, int x, int y, int z) {
+            var chunk = readable(world, x, y, z);
+            return chunk == null ? world.getBlockMetadata(x, y, z) : chunk.getBlockMetadata(x & 15, y, z & 15);
+        }
+
+        // Stop before a possible match or any block whose lookup must update world context.
+        public int firstInColumn(int x, int z, int start, int end, Block first, Block second) {
+            if (start < 0 || end > 256
+                || start >= end
+                || first == null
+                || second == null
+                || first == Blocks.air
+                || second == Blocks.air
+                || !SectionStorage.supportsLocalIds()) return start;
+            var chunk = loadedColumn(x, z);
+            if (chunk == null) return start;
+            var sections = chunk.getBlockStorageArray();
+            if (sections.length != 16) return start;
+            int a = Block.getIdFromBlock(first), b = Block.getIdFromBlock(second);
+            if (a < 1 || b < 1 || Block.getBlockById(a) != first || Block.getBlockById(b) != second) return start;
+            int context = -1;
+            if (contextualBlock != null && contextualBlock != Blocks.air) {
+                int id = Block.getIdFromBlock(contextualBlock);
+                if (id < 1 || Block.getBlockById(id) != contextualBlock) return start;
+                context = id & 255;
+            }
+            int column = (z & 15) << 4 | x & 15;
+            for (int y = start; y < end;) {
+                int base = y & ~15;
+                int limit = Math.min(end - base, 16);
+                var section = sections[y >> 4];
+                if (section != null) {
+                    if (section.getClass() != ExtendedBlockStorage.class || !(section instanceof InitialSection view))
+                        return y;
+                    int candidate = view.chunker$firstCandidate(column, y - base, limit, a & 255, b & 255, context);
+                    if (candidate < limit) return base + candidate;
+                }
+                y = base + limit;
+            }
+            return end;
+        }
+
+        // Grass and underground decorators descend through air and leaves before drawing offsets.
+        // Leave the lowest section to the original do-while loop, which stops before inspecting Y=0.
+        public int grassStart(World world, int x, int y, int z) {
+            if (y < 16 || Blocks.air.getClass() != BlockAir.class) return y;
+            var chunk = readable(world, x, y, z);
+            if (chunk == null) return y;
+            var sections = chunk.getBlockStorageArray();
+            int layer = y >> 4;
+            if (layer >= sections.length) return y;
+            while (layer > 0 && sections[layer] == null) {
+                y = (layer << 4) - 1;
+                layer--;
+            }
+            return y;
+        }
+
+        // A scatter spans at most four chunks. Include support and hanging blocks on both sides
+        // of its vertical range. Missing chunks and allocated sections always use the real loop.
+        public boolean emptyScatter(World world, int x, int y, int z) {
+            return emptyVolume(world, x - 7, y - 4, z - 7, x + 7, y + 4, z + 7);
+        }
+
+        // Only absent sections are conclusive. A heightmap may ignore transparent decorations.
+        public boolean emptyVolume(World world, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+            if (world != reading || minY < 0
+                || maxY > 255
+                || minX < -30_000_000
+                || maxX >= 30_000_000
+                || minZ < -30_000_000
+                || maxZ >= 30_000_000
+                || minX > maxX
+                || minY > maxY
+                || minZ > maxZ) return false;
+            int low = minY >> 4, high = maxY >> 4;
+            for (int cx = minX >> 4; cx <= maxX >> 4; cx++) {
+                for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++) {
+                    var chunk = loadedChunk(cx, cz);
+                    if (chunk == null) return false;
+                    var storage = chunk.getBlockStorageArray();
+                    if (high >= storage.length) return false;
+                    for (int layer = low; layer <= high; layer++) {
+                        if (storage[layer] != null) return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        private Chunk loadedChunk(int cx, int cz) {
+            int slot = localSlot(cx, cz);
+            var chunk = loaded[slot];
+            if (chunk != null && chunk.isChunkLoaded && chunk.worldObj == reading && chunk.isAtLocation(cx, cz))
+                return chunk;
+            return lookupChunk(cx, cz, slot);
+        }
+
+        private Chunk lookupChunk(int cx, int cz, int slot) {
+            var index = reading.theChunkProviderServer.loadedChunkHashMap;
+            var value = index.getValueByKey(ChunkCoordIntPair.chunkXZ2Int(cx, cz));
+            if (!(value instanceof Chunk chunk) || chunk.getClass() != Chunk.class
+                || !chunk.isChunkLoaded
+                || chunk.worldObj != reading
+                || !chunk.isAtLocation(cx, cz)) return null;
+            loaded[slot] = chunk;
+            return chunk;
         }
 
         @Override
@@ -94,7 +340,9 @@ public class ChunkAccess {
             if (batch != this) return;
             checkThread();
             batch = null;
+            if (writes != 0) FEATURE_WRITES.add(writes);
             Arrays.fill(recent, null);
+            Arrays.fill(loaded, null);
         }
     }
 
@@ -230,10 +478,10 @@ public class ChunkAccess {
         // Anvil read for an empty slot.
         try {
             if (provider.currentChunkLoader instanceof AnvilChunkLoader loader) {
-                for (int i = 1; i < 4; i++) {
-                    int x = pos.x() + (i & 1), z = pos.z() + (i >>> 1);
-                    if (recent(world, x, z) == null && !provider.chunkExists(x, z))
-                        reads.read(world, new ChunkPos(x, z), loader, false);
+                for (int i = 1; i < ChunkNeighborhood.GENERATE.size(); i++) {
+                    var corner = ChunkNeighborhood.GENERATE.corner(pos, i);
+                    if (recent(world, corner.x(), corner.z()) == null && !provider.chunkExists(corner.x(), corner.z()))
+                        reads.read(world, corner, loader, false);
                 }
             }
         } catch (IOException error) {
@@ -243,15 +491,25 @@ public class ChunkAccess {
         boolean populated = false;
         var index = provider.loadedChunkHashMap instanceof GenerationIndex active ? active : null;
         LOADING.set(world);
+        boolean cache = batch != null && index != null
+            && world.getClass() == WorldServer.class
+            && provider.getClass() == ChunkProviderServer.class;
         try {
+            if (cache) {
+                batch.reading = world;
+                // This is only a lookup hint. A concurrent server still has its own LOADING
+                // context and can always use native reads if another thread owns the hint.
+                currentBatch = batch;
+            }
             if (index != null) index.chunker$generating(true);
             var target = load(world, pos.x(), pos.z());
             if (!target.isTerrainPopulated) {
                 // In 1.7.10, terrain population requires all four chunks in the 2x2 southeast neighborhood to be
                 // loaded.
-                load(world, pos.x() + 1, pos.z());
-                load(world, pos.x(), pos.z() + 1);
-                load(world, pos.x() + 1, pos.z() + 1);
+                for (int i = 1; i < ChunkNeighborhood.GENERATE.size(); i++) {
+                    var corner = ChunkNeighborhood.GENERATE.corner(pos, i);
+                    load(world, corner.x(), corner.z());
+                }
                 if (!target.isTerrainPopulated) target.populateChunk(provider, provider, pos.x(), pos.z());
                 if (!target.isTerrainPopulated)
                     throw new IllegalStateException("Population did not complete at " + pos);
@@ -272,6 +530,11 @@ public class ChunkAccess {
         } finally {
             // Restore this shared flag unconditionally, as some 1.7.10 generators only reset it on a normal return.
             BlockFalling.fallInstantly = previousFalling;
+            if (cache) {
+                if (currentBatch == batch) currentBatch = null;
+                batch.clearTerrain();
+                batch.reading = null;
+            }
             LOADING.remove();
             if (index != null) index.chunker$generating(false);
             releaseBorrowed(manual, populated, pos);
@@ -302,8 +565,14 @@ public class ChunkAccess {
         if (!isOwnerThread() || !(event.world instanceof WorldServer world)) return;
         var chunk = event.getChunk();
         // Evict any cached entry for this slot in case a mod replaces the chunk while a decorator is running.
-        if (batch != null) batch.recent[batch.slot(chunk.xPosition, chunk.zPosition)] = null;
-        if (generating(world)) borrowed.add(chunk);
+        if (batch != null) {
+            batch.recent[batch.slot(chunk.xPosition, chunk.zPosition)] = null;
+            batch.loaded[batch.localSlot(chunk.xPosition, chunk.zPosition)] = null;
+        }
+        if (generating(world)) {
+            borrowed.add(chunk);
+            if (chunk.worldObj == world) GenerationRuntime.publish(chunk);
+        }
     }
 
     @SubscribeEvent
@@ -311,6 +580,8 @@ public class ChunkAccess {
         if (!isOwnerThread() || !(event.world instanceof WorldServer world)) return;
         int dimension = world.provider.dimensionId;
         var chunk = event.getChunk();
+        // A dormant chunk can be published again as the same Java object.
+        GenerationRuntime.unpublish(chunk);
         if (batch != null) batch.forget(chunk);
         anchors.remove(dimension, chunk);
         var manual = manualEdges.get(dimension);
@@ -331,9 +602,8 @@ public class ChunkAccess {
                     && anchors.putIfAbsent(dimension, chunk) == null) continue;
                 // Mod callbacks may load distant chunks; only keep unpopulated chunks in the 2x2 southeast neighborhood
                 // in the frontier.
-                int dx = chunk.xPosition - pos.x();
-                int dz = chunk.zPosition - pos.z();
-                if (populated && !chunk.isTerrainPopulated && dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1) {
+                if (populated && !chunk.isTerrainPopulated
+                    && ChunkNeighborhood.GENERATE.contains(pos, chunk.xPosition, chunk.zPosition)) {
                     edges.computeIfAbsent(dimension, ignored -> new Frontier())
                         .keep(chunk);
                     continue;
@@ -371,7 +641,10 @@ public class ChunkAccess {
      * to the world's chunk provider.
      */
     public void unload(int dimension) {
-        if (batch != null) Arrays.fill(batch.recent, null);
+        if (batch != null) {
+            Arrays.fill(batch.recent, null);
+            Arrays.fill(batch.loaded, null);
+        }
         reads.unload(dimension);
         anchors.remove(dimension);
         manualEdges.remove(dimension);

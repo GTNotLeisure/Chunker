@@ -13,11 +13,11 @@ public enum Mixins implements IMixins {
     INITIAL_TERRAIN(new MixinBuilder()
         .addCommonMixins("InitialSectionMixin", "InitialChunkMixin", "NibbleReadMixin")
         .setPhase(Phase.EARLY)),
-    TILE_LOOKUP(new MixinBuilder().addCommonMixins("TileLookupMixin")
+    TILE_LOOKUP(new MixinBuilder().addCommonMixins("TileLookupMixin", "PopulationReadMixin", "PopulationStageMixin")
         .setPhase(Phase.EARLY)),
     ANVIL_STORAGE(new MixinBuilder().addCommonMixins("AnvilStorageMixin")
         .setPhase(Phase.EARLY)),
-    ORE_VEINS(new MixinBuilder().addCommonMixins("OreVeinMixin")
+    ORE_VEINS(new MixinBuilder().addCommonMixins("OreVeinMixin", "FeatureReadMixin")
         .setPhase(Phase.EARLY)),
     CHUNK_LOOKUPS(new MixinBuilder().addCommonMixins("ChunkIndexMixin")
         .addRequiredMod(Mods.HODGEPODGE)
