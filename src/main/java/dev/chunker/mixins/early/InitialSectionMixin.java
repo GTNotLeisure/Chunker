@@ -1,5 +1,7 @@
 package dev.chunker.mixins.early;
 
+import java.util.Arrays;
+
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.world.chunk.NibbleArray;
@@ -9,6 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
+import dev.chunker.integration.LightSources;
 import dev.chunker.integration.SectionStorage;
 import dev.chunker.terrain.InitialSection;
 import dev.chunker.terrain.PackedNibbles;
@@ -175,6 +178,43 @@ public abstract class InitialSectionMixin implements InitialSection {
     public boolean chunker$matchesStates(byte[][] states) {
         return SectionStorage
             .matches((ExtendedBlockStorage) (Object) this, blockLSBArray, blockMSBArray, blockMetadataArray, states);
+    }
+
+    @Override
+    public int chunker$nextSource(int index) {
+        var ids = blockLSBArray;
+        if (ids == null || ids.length != 4096) return index;
+        // The caller has verified the live air and stone mappings and stone emission.
+        if (blockMSBArray != null) {
+            // One extended block can leave high planes installed for the entire section. Retry at
+            // row boundaries only, so even a long run of high-ID aliases takes bounded work.
+            if ((index & 15) != 0) return index;
+            int end = Math.min(index + 64, ids.length);
+            int next = index;
+            while (next < end && (ids[next] & 0xfe) == 0) next++;
+            next &= ~1;
+            if (next - index < 8) return index;
+            return LightSources.clearHigh((ExtendedBlockStorage) (Object) this, blockMSBArray, index, next) ? next
+                : index;
+        }
+        while (index < ids.length && (ids[index] & 0xfe) == 0) index++;
+        return index;
+    }
+
+    @Override
+    public byte[] chunker$sourceBytes() {
+        var ids = blockLSBArray;
+        return ids != null && ids.length == 4096 ? ids.clone() : null;
+    }
+
+    @Override
+    public boolean chunker$matchesSources(byte[] snapshot, int start, int end) {
+        var ids = blockLSBArray;
+        return ids != null && ids.length == 4096
+            && ((start | end) & 1) == 0
+            && Arrays.equals(ids, start, end, snapshot, start, end)
+            && (blockMSBArray == null
+                || LightSources.clearHigh((ExtendedBlockStorage) (Object) this, blockMSBArray, start, end));
     }
 
     @Override

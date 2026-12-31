@@ -15,6 +15,7 @@ public enum Mods implements IMod, ITargetMod {
     XAERO_MINIMAP("XaeroMinimap"),
     DISTANT_HORIZONS("distanthorizons"),
     ANGELICA("angelica"),
+    ARCHAIC_FIX("archaicfix"),
     APPLIED_ENERGISTICS("appliedenergistics2"),
     HODGEPODGE("hodgepodge"),
     POSTEA("postea"),

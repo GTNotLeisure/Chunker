@@ -22,6 +22,8 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import dev.chunker.client.ClientTerrain;
 import dev.chunker.config.ChunkerConfig;
+import dev.chunker.integration.BuriedLight;
+import dev.chunker.integration.LightSources;
 import dev.chunker.network.MapNetwork;
 import dev.chunker.network.PanelNetwork;
 import dev.chunker.network.TerrainNetwork;
@@ -59,6 +61,11 @@ public class Chunker {
         MapNetwork.initialize();
         WorldIdentityNetwork.initialize();
         PanelNetwork.initialize();
+    }
+
+    @Mod.EventHandler
+    public void init(FMLInitializationEvent event) {
+        if (BuriedLight.supported()) LightSources.plans();
     }
 
     @Mod.EventHandler

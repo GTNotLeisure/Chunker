@@ -32,7 +32,9 @@ import cpw.mods.fml.common.registry.GameRegistry;
 import dev.chunker.Chunker;
 import dev.chunker.api.worldgen.ChunkStatus;
 import dev.chunker.area.ChunkPos;
+import dev.chunker.integration.BuriedLight;
 import dev.chunker.integration.ExtendedBlocks;
+import dev.chunker.integration.GenerationLighting;
 import dev.chunker.integration.SectionStorage;
 import dev.chunker.terrain.GenerationIndex;
 import dev.chunker.terrain.InitialSection;
@@ -102,6 +104,7 @@ public class ChunkAccess {
 
         private final Chunk[] recent = new Chunk[64];
         private final Chunk[] loaded = new Chunk[16];
+        private final List<WorldServer> lighting = new ArrayList<>(2);
         private WorldServer reading;
         private TerrainSections terrain;
         private Block[] terrainBlocks;
@@ -186,6 +189,16 @@ public class ChunkAccess {
             recent[slot(chunk.xPosition, chunk.zPosition)] = chunk;
         }
 
+        // The native queues already own every position. Keep only world identities here so
+        // reads and native save barriers can consume a channel without us replaying it.
+        private void trackLighting(WorldServer world) {
+            if (BuriedLight.supported() && !lighting.contains(world)) lighting.add(world);
+        }
+
+        private void finishLighting(WorldServer world) {
+            if (lighting.remove(world)) GenerationLighting.finish(world);
+        }
+
         private int localSlot(int x, int z) {
             return (x & 3) | (z & 3) << 2;
         }
@@ -229,6 +242,11 @@ public class ChunkAccess {
         public int metadata(World world, int x, int y, int z) {
             var chunk = readable(world, x, y, z);
             return chunk == null ? world.getBlockMetadata(x, y, z) : chunk.getBlockMetadata(x & 15, y, z & 15);
+        }
+
+        public boolean settled(World world, int x, int y, int z, Block block) {
+            var chunk = readable(world, x, y, z);
+            return chunk != null && BuriedLight.settled(chunk, x, y, z, block);
         }
 
         // Stop before a possible match or any block whose lookup must update world context.
@@ -343,6 +361,8 @@ public class ChunkAccess {
             if (writes != 0) FEATURE_WRITES.add(writes);
             Arrays.fill(recent, null);
             Arrays.fill(loaded, null);
+            for (var world : lighting) GenerationLighting.finish(world);
+            lighting.clear();
         }
     }
 
@@ -495,6 +515,7 @@ public class ChunkAccess {
             && world.getClass() == WorldServer.class
             && provider.getClass() == ChunkProviderServer.class;
         try {
+            if (batch != null) batch.trackLighting(world);
             if (cache) {
                 batch.reading = world;
                 // This is only a lookup hint. A concurrent server still has its own LOADING
@@ -642,6 +663,8 @@ public class ChunkAccess {
      */
     public void unload(int dimension) {
         if (batch != null) {
+            var world = DimensionManager.getWorld(dimension);
+            if (world != null) batch.finishLighting(world);
             Arrays.fill(batch.recent, null);
             Arrays.fill(batch.loaded, null);
         }

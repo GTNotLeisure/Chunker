@@ -11,14 +11,19 @@ public enum Mixins implements IMixins {
     FLAT_TERRAIN(new MixinBuilder().addCommonMixins("FlatTerrainMixin")
         .setPhase(Phase.EARLY)),
     INITIAL_TERRAIN(new MixinBuilder()
-        .addCommonMixins("InitialSectionMixin", "InitialChunkMixin", "NibbleReadMixin")
+        .addCommonMixins("InitialSectionMixin", "InitialChunkMixin", "NibbleReadMixin", "SkylightBatchMixin")
         .setPhase(Phase.EARLY)),
     TILE_LOOKUP(new MixinBuilder().addCommonMixins("TileLookupMixin", "PopulationReadMixin", "PopulationStageMixin")
         .setPhase(Phase.EARLY)),
     ANVIL_STORAGE(new MixinBuilder().addCommonMixins("AnvilStorageMixin")
         .setPhase(Phase.EARLY)),
-    ORE_VEINS(new MixinBuilder().addCommonMixins("OreVeinMixin", "FeatureReadMixin")
+    ORE_VEINS(new MixinBuilder().addCommonMixins("OreVeinMixin", "BuriedBlockMixin", "FeatureReadMixin")
         .setPhase(Phase.EARLY)),
+    SECTION_LIGHT(new MixinBuilder()
+        .addCommonMixins("SectionLightMixin", "LightSourceMixin", "LightSpreadMixin", "LightColumnMixin")
+        .addRequiredMod(Mods.ARCHAIC_FIX)
+        .setApplyIf(() -> "0.8.2".equals(version(Mods.ARCHAIC_FIX)))
+        .setPhase(Phase.LATE)),
     CHUNK_LOOKUPS(new MixinBuilder().addCommonMixins("ChunkIndexMixin")
         .addRequiredMod(Mods.HODGEPODGE)
         .setApplyIf(() -> "2.7.227".equals(version(Mods.HODGEPODGE)))
