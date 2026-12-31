@@ -99,12 +99,19 @@ public class NearbyScan {
      * Returns the next chunk to scan without consuming priority entries, refresh requests, or traversal progress.
      */
     public ChunkPos peekTarget() {
-        for (var pos : priority) if (pos.valid() && contains(pos) && !seen(pos)) return pos;
-        // Limit look-ahead to the current tile; only next() advances past already-covered tiles.
-        return cursor < total ? candidate(false) : null;
+        return peekTarget(1);
     }
 
-    private ChunkPos candidate(boolean advance) {
+    public ChunkPos peekTarget(int distance) {
+        if (distance < 1) return null;
+        for (var pos : priority) {
+            if (pos.valid() && contains(pos) && !seen(pos) && --distance == 0) return pos;
+        }
+        // Do not consume or cross the current tile during speculative preparation.
+        return cursor < total ? candidate(false, distance - 1) : null;
+    }
+
+    private ChunkPos candidate(boolean advance, int skip) {
         int area = tile * tile;
         var cell = Traversal.spiral(0, 0, cursor / area, false);
         int offset = (int) (cursor % area);
@@ -132,6 +139,11 @@ public class NearbyScan {
                 int index = slot(first, row);
                 int next = bits == null ? first : first + bits.nextClearBit(index) - index;
                 if (next <= end) {
+                    if (skip > 0) {
+                        skip--;
+                        first = next + 1;
+                        continue;
+                    }
                     if (advance) cursor = start + (row - top) * tile + next - left + 1;
                     return new ChunkPos(next, row);
                 }
@@ -190,7 +202,7 @@ public class NearbyScan {
         for (int i = 0; i < SCAN_BUDGET && (!priority.isEmpty() || cursor < total); i++) {
             ChunkPos pos;
             if (priority.isEmpty()) {
-                pos = candidate(true);
+                pos = candidate(true, 0);
                 if (pos == null) continue;
             } else {
                 pos = priority.removeFirst();

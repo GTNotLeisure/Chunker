@@ -51,9 +51,13 @@ public class GenerationService implements AutoCloseable {
     }
 
     public ChunkPos following(int dimension) {
+        return following(dimension, 1);
+    }
+
+    public ChunkPos following(int dimension, int distance) {
         checkThread();
         var task = jobs.get(dimension);
-        return task == null ? null : task.following();
+        return task == null ? null : task.following(distance);
     }
 
     public void lookAhead(int dimension, int count, Consumer<ChunkPos> request) {

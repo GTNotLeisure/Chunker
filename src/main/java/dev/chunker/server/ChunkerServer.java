@@ -60,7 +60,7 @@ public class ChunkerServer implements AutoCloseable {
             command = new ChunkerCommand(this);
             tasks.addListener(progress -> {
                 switch (progress.state()) {
-                    case PAUSED, COMPLETE, CANCELLED -> access.release(
+                    case PAUSED, COMPLETE, CANCELLED -> terrain.releaseManual(
                         progress.selection()
                             .dimension());
                     default -> {}
@@ -223,7 +223,8 @@ public class ChunkerServer implements AutoCloseable {
     private boolean manualStep() {
         return tasks.step(
             ChunkAccess::canGenerate,
-            (dimension, pos) -> terrain.manual(dimension, pos, revisit::add, () -> tasks.following(dimension)));
+            (dimension, pos) -> terrain
+                .manualAhead(dimension, pos, revisit::add, distance -> tasks.following(dimension, distance)));
     }
 
     @Override

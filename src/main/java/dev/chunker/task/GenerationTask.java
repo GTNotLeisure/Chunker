@@ -135,10 +135,15 @@ public class GenerationTask implements AutoCloseable {
      * While a step is in progress, {@code next} still points to the current target until population succeeds.
      */
     public ChunkPos following() {
-        if (state != State.RUNNING || selection.limit() != 0
+        return following(1);
+    }
+
+    public ChunkPos following(int distance) {
+        if (distance < 1 || state != State.RUNNING
+            || selection.limit() != 0
             || !(traversal instanceof Traversal.Indexed indexed)
-            || next + 1 >= indexed.size()) return null;
-        var pos = indexed.at(next + 1);
+            || distance >= indexed.size() - next) return null;
+        var pos = indexed.at(next + distance);
         return selected(pos) ? pos : null;
     }
 
