@@ -8,6 +8,7 @@ import java.util.Optional;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.storage.SaveFormatOld;
 import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.common.MinecraftForge;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -24,6 +25,7 @@ import dev.chunker.client.ClientTerrain;
 import dev.chunker.config.ChunkerConfig;
 import dev.chunker.integration.BuriedLight;
 import dev.chunker.integration.LightSources;
+import dev.chunker.integration.OrePlanning;
 import dev.chunker.network.MapNetwork;
 import dev.chunker.network.PanelNetwork;
 import dev.chunker.network.TerrainNetwork;
@@ -66,6 +68,7 @@ public class Chunker {
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
         if (BuriedLight.supported()) LightSources.plans();
+        MinecraftForge.ORE_GEN_BUS.register(new OrePlanning());
     }
 
     @Mod.EventHandler
