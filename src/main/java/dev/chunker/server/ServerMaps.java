@@ -66,6 +66,13 @@ public class ServerMaps implements AutoCloseable {
                 stream.close();
                 return true;
             });
+        try {
+            reader.advance(allowWork);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread()
+                .interrupt();
+            return;
+        }
         if (turn >= players.size()) turn = 0;
         for (int index = 0; index < players.size(); index++) {
             var player = players.get((turn + index) % players.size());
@@ -174,7 +181,7 @@ public class ServerMaps implements AutoCloseable {
                 stream.close();
                 return true;
             });
-        reader.barrier();
+        reader.barrier(world);
     }
 
     @Override

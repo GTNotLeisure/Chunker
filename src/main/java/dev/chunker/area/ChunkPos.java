@@ -25,6 +25,10 @@ public record ChunkPos(int x, int z) {
         return x >= -LIMIT && x < LIMIT && z >= -LIMIT && z < LIMIT;
     }
 
+    public boolean validRegion() {
+        return x >= (-LIMIT >> 5) && x <= ((LIMIT - 1) >> 5) && z >= (-LIMIT >> 5) && z <= ((LIMIT - 1) >> 5);
+    }
+
     public ChunkPos offset(int dx, int dz) {
         return new ChunkPos(x + dx, z + dz);
     }

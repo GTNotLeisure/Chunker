@@ -64,10 +64,7 @@ public record MapPacket(Kind kind, int session, int dimension, int sequence, Chu
         if (sequence < 0 || !pos.valid()) return null;
         int size = input.readableBytes();
         boolean valid = switch (kind) {
-            case OFFER, WANT -> size <= MASK_BYTES && pos.x() >= (-ChunkPos.LIMIT >> 5)
-                && pos.z() >= (-ChunkPos.LIMIT >> 5)
-                && pos.x() <= ((ChunkPos.LIMIT - 1) >> 5)
-                && pos.z() <= ((ChunkPos.LIMIT - 1) >> 5);
+            case OFFER, WANT -> size <= MASK_BYTES && pos.validRegion();
             case TILE, UPDATE -> size > 0 && size <= MapSurface.MAX_BYTES;
             default -> size == 0;
         };

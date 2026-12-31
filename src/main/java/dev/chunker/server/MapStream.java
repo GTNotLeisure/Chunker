@@ -2,10 +2,8 @@ package dev.chunker.server;
 
 import java.nio.file.Path;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
@@ -29,7 +27,7 @@ public class MapStream implements AutoCloseable {
 
     private record Changes(int ready, BitSet slots, int attempt) {}
 
-    private record Batch(int count, Future<List<Tile>> result) {}
+    private record Pending(ChunkPos pos, Future<byte[]> result, boolean live, int attempt) {}
 
     private final WorldServer world;
     private final AnvilChunkLoader loader;
@@ -46,8 +44,7 @@ public class MapStream implements AutoCloseable {
     private Future<ArrayDeque<ChunkPos>> listing;
     private ArrayDeque<ChunkPos> regions;
     private Future<Region> indexing;
-    private final ArrayDeque<Batch> reading = new ArrayDeque<>(2);
-    private int pending;
+    private final ArrayDeque<Pending> reading = new ArrayDeque<>();
     private Region offered;
     private Region wanted;
     private int lastRequest;
@@ -141,17 +138,15 @@ public class MapStream implements AutoCloseable {
     }
 
     public int tick(EntityPlayerMP player, MapPolicy policy, int tick) throws ExecutionException, InterruptedException {
-        // Drain completed batches in submission order so the client receives rows sequentially for northwest shading.
+        // Drain in request order to preserve northwest shading across worker completions.
         while (!reading.isEmpty() && reading.getFirst()
             .result()
             .isDone()) {
-            var batch = reading.removeFirst();
-            pending -= batch.count();
-            for (var tile : batch.result()
-                .get()) {
-                if (tile.data() != null) ready.addLast(tile);
-                else if (attempt < 3) queueSave(tile.pos(), tick, attempt + 1);
-            }
+            var tile = reading.removeFirst();
+            var data = tile.result()
+                .get();
+            if (data != null) ready.addLast(new Tile(tile.pos(), data));
+            else if (tile.live() && tile.attempt() < 3) queueSave(tile.pos(), tick, tile.attempt() + 1);
         }
         int before = sent;
         int remaining = policy.bytesPerTick();
@@ -217,35 +212,23 @@ public class MapStream implements AutoCloseable {
 
     private void schedule(MapPolicy policy) {
         int available = Math.min(2 * policy.sendPerTick(), MapPacket.WINDOW - (sent - acknowledged)) - ready.size()
-            - pending;
-        while (wanted != null && reading.size() < 2 && available > 0) {
-            int count = submit(Math.min(policy.sendPerTick(), available));
-            if (count == 0) return;
-            available -= count;
-        }
-    }
-
-    private int submit(int limit) {
-        var batch = new ArrayList<ChunkPos>(limit);
+            - reading.size();
         var slots = wanted.slots();
         int index = slots.nextSetBit(0);
-        while (index >= 0 && batch.size() < limit) {
-            batch.add(Regions.position(wanted.pos(), index));
+        while (index >= 0 && available-- > 0) {
+            var pos = Regions.position(wanted.pos(), index);
+            var result = reader.request(world, loader, pos, live, () -> !closed);
+            if (result == null) return;
+            reading.addLast(new Pending(pos, result, live, attempt));
+            slots.clear(index);
             index = slots.nextSetBit(index + 1);
         }
-        boolean savedAgain = live;
-        var result = reader.submit(() -> reader.read(world, loader, batch, savedAgain, () -> !closed));
-        if (result == null) return 0;
-        reading.addLast(new Batch(batch.size(), result));
-        pending += batch.size();
         if (index < 0) wanted = null;
-        else slots.clear(0, index);
-        return batch.size();
     }
 
     private void offer(EntityPlayerMP player, int tick) throws InterruptedException, ExecutionException {
         if (regions == null) {
-            if (listing == null) listing = reader.submit(() -> MapReader.list(directory, center));
+            if (listing == null) listing = reader.submit(() -> MapReader.list(directory, center, () -> !closed));
             if (listing == null || !listing.isDone()) return;
             regions = listing.get();
             listing = null;
@@ -316,7 +299,7 @@ public class MapStream implements AutoCloseable {
         closed = true;
         if (listing != null) listing.cancel(false);
         if (indexing != null) indexing.cancel(false);
-        for (var batch : reading) batch.result()
-            .cancel(false);
+        // Another subscriber may still own a pending tile.
+        reading.clear();
     }
 }

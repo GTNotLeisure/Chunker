@@ -2,14 +2,15 @@ package dev.chunker.server;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Comparator;
-import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
@@ -31,6 +32,7 @@ import com.google.common.cache.CacheBuilder;
 
 import dev.chunker.Chunker;
 import dev.chunker.area.ChunkPos;
+import dev.chunker.storage.ChunkMetadata;
 import dev.chunker.storage.Regions;
 import dev.chunker.terrain.MapSurface;
 import dev.chunker.terrain.Snapshots;
@@ -39,7 +41,15 @@ public class MapReader implements AutoCloseable {
 
     private record Key(AnvilChunkLoader loader, ChunkPos pos) {}
 
-    private volatile Cache<Key, FutureTask<byte[]>> shared;
+    private static final int MAX_INPUTS = 64;
+    private static final long DECODE_NANOS = 2_000_000;
+
+    private record Decode(WorldServer world, Key key, Future<AnvilInput> input, CompletableFuture<byte[]> result,
+        BooleanSupplier active) {}
+
+    private final Thread owner = Thread.currentThread();
+    private final ArrayDeque<Decode> decoding = new ArrayDeque<>();
+    private volatile Cache<Key, CompletableFuture<byte[]>> shared;
     private volatile Cache<Key, FutureTask<byte[]>> recent;
     private final ArrayBlockingQueue<MapSurface> reusable = new ArrayBlockingQueue<>(32);
     private int maintenance;
@@ -64,7 +74,6 @@ public class MapReader implements AutoCloseable {
     private static class ReaderThread extends Thread {
 
         private final Deflater encoder = new Deflater(Deflater.BEST_SPEED);
-        private final MapSurface scratch = new MapSurface();
 
         private ReaderThread(Runnable work) {
             super(work, "Chunker map reader");
@@ -104,6 +113,13 @@ public class MapReader implements AutoCloseable {
             .expireAfterAccess(10, TimeUnit.SECONDS)
             .build();
         if (count == 0) {
+            while (!decoding.isEmpty()) {
+                var item = decoding.removeFirst();
+                item.result()
+                    .complete(null);
+                item.input()
+                    .cancel(false);
+            }
             if (recent != null) {
                 recent = null;
                 reusable.clear();
@@ -123,6 +139,10 @@ public class MapReader implements AutoCloseable {
     public void invalidate(WorldServer world, ChunkPos pos) {
         if (!(world.theChunkProviderServer.currentChunkLoader instanceof AnvilChunkLoader loader)) return;
         var key = new Key(loader, pos);
+        for (var item : decoding) {
+            if (key.equals(item.key())) item.result()
+                .complete(null);
+        }
         var readers = shared;
         if (readers != null) readers.invalidate(key);
         var cache = recent;
@@ -160,20 +180,36 @@ public class MapReader implements AutoCloseable {
     }
 
     public static ArrayDeque<ChunkPos> list(Path directory, ChunkPos center) throws IOException {
+        return list(directory, center, () -> true);
+    }
+
+    public static ArrayDeque<ChunkPos> list(Path directory, ChunkPos center, BooleanSupplier active)
+        throws IOException {
         var regions = new ArrayList<ChunkPos>();
-        if (Files.notExists(directory)) return new ArrayDeque<>();
-        for (var file : Regions.list(directory)) {
-            try {
-                var region = ChunkPos.fromRegion(
-                    file.getFileName()
-                        .toString());
-                if (Math.abs((long) region.x()) <= (ChunkPos.LIMIT >> 5) + 1
-                    && Math.abs((long) region.z()) <= (ChunkPos.LIMIT >> 5) + 1) regions.add(region);
-            } catch (IllegalArgumentException ignored) {
-                // Skip files whose names do not match valid Minecraft region coordinates.
+        if (Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) return new ArrayDeque<>();
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new IOException(directory.toString());
+        // A replaced subscription can be cancelled even while enumerating a very large save.
+        try (var files = Files.newDirectoryStream(directory, "r.*.*.mca")) {
+            for (var file : files) {
+                if (!active.getAsBoolean()) return new ArrayDeque<>();
+                ChunkPos region;
+                try {
+                    region = ChunkPos.fromRegion(
+                        file.getFileName()
+                            .toString());
+                } catch (IllegalArgumentException ignored) {
+                    continue;
+                }
+                if (!region.validRegion()) continue;
+                // The index will reopen the canonical name. Never resolve an alias to another file or a symlink.
+                if (file.equals(Regions.file(directory, region.x() << 5, region.z() << 5))
+                    && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) regions.add(region);
             }
         }
-        regions.sort(Comparator.comparingLong(region -> region.distanceSquared(center.x(), center.z())));
+        regions.sort(
+            Comparator.comparingLong((ChunkPos region) -> region.distanceSquared(center.x(), center.z()))
+                .thenComparingInt(ChunkPos::x)
+                .thenComparingInt(ChunkPos::z));
         return new ArrayDeque<>(regions);
     }
 
@@ -191,76 +227,129 @@ public class MapReader implements AutoCloseable {
         return new Region(region, saved);
     }
 
-    public List<Tile> read(WorldServer world, AnvilChunkLoader loader, List<ChunkPos> positions, boolean live,
-        BooleanSupplier active) throws InterruptedException {
-        var tiles = new ArrayList<Tile>(positions.size());
+    /** Schedule a tile without waiting for file access or invoking any decoder on a map worker. */
+    public Future<byte[]> request(WorldServer world, AnvilChunkLoader loader, ChunkPos pos, boolean live,
+        BooleanSupplier active) {
+        checkOwner();
+        var key = new Key(loader, pos);
+        var snapshots = recent;
+        var snapshot = live && snapshots != null ? snapshots.getIfPresent(key) : null;
+        var directory = loader.chunkSaveLocation;
         var lock = lifecycle.readLock();
-        for (var pos : positions) {
+        if (snapshot != null) {
+            return submit(() -> {
+                lock.lock();
+                try {
+                    if (recent != snapshots || snapshots.getIfPresent(key) != snapshot) return null;
+                    var path = Regions.file(
+                        directory.toPath()
+                            .resolve("region"),
+                        pos.x(),
+                        pos.z());
+                    if (!Files.isRegularFile(path)) return null;
+                    var region = RegionFileCache.createOrLoadRegionFile(directory, pos.x(), pos.z());
+                    synchronized (region) {
+                        if (!region.isChunkSaved(pos.x() & 31, pos.z() & 31)) return null;
+                    }
+                    snapshot.run();
+                    var bytes = snapshot.get();
+                    return snapshots.getIfPresent(key) == snapshot ? bytes : null;
+                } catch (ExecutionException | RuntimeException | LinkageError error) {
+                    snapshots.asMap()
+                        .remove(key, snapshot);
+                    report(pos, error);
+                    return null;
+                } finally {
+                    lock.unlock();
+                }
+            });
+        }
+        var cache = live ? null : shared;
+        if (cache != null) {
+            var previous = cache.getIfPresent(key);
+            if (previous != null) return previous;
+        }
+        if (decoding.size() >= MAX_INPUTS) return null;
+        var result = new CompletableFuture<byte[]>();
+        boolean queued = AnvilInput.unwritten(world, loader, pos);
+        Future<AnvilInput> input = queued ? CompletableFuture.completedFuture(null) : submit(() -> {
             lock.lock();
             try {
-                if (!active.getAsBoolean()) break;
-                var data = read(world, loader, pos, live);
-                if (data != null || live) tiles.add(new Tile(pos, data));
-            } catch (IOException | ExecutionException | RuntimeException | LinkageError error) {
-                tiles.add(new Tile(pos, null));
-                report(pos, error);
+                return result.isDone() ? null : AnvilInput.read(directory, pos, null, ChunkMetadata.NO_REVISION);
             } finally {
                 lock.unlock();
             }
+        });
+        if (input == null) return null;
+        if (cache != null) {
+            cache.put(key, result);
+            result.whenComplete(
+                (data, error) -> {
+                    if (data == null) cache.asMap()
+                        .remove(key, result);
+                });
         }
-        return tiles;
+        // A second viewer can own the same pending input after the first viewer unsubscribes.
+        decoding.addLast(new Decode(world, key, input, result, cache == null ? active : () -> true));
+        return result;
     }
 
-    private byte[] read(WorldServer world, AnvilChunkLoader loader, ChunkPos pos, boolean live)
-        throws IOException, InterruptedException, ExecutionException {
-        var key = new Key(loader, pos);
-        if (live) {
-            var snapshots = recent;
-            var task = snapshots == null ? null : snapshots.getIfPresent(key);
-            if (task == null) return load(world, loader, pos);
-            // Verify the chunk is actually written to the region file, since a save event can fire before the writer
-            // flushes the slot.
-            var directory = loader.chunkSaveLocation.toPath()
-                .resolve("region");
-            if (!Files.isRegularFile(Regions.file(directory, pos.x(), pos.z()))
-                || !RegionFileCache.createOrLoadRegionFile(loader.chunkSaveLocation, pos.x(), pos.z())
-                    .isChunkSaved(pos.x() & 31, pos.z() & 31))
-                return null;
-            task.run();
+    /** Decode at the original server boundary and send only a detached surface back to compression. */
+    public void advance(BooleanSupplier allowWork) throws InterruptedException {
+        checkOwner();
+        if (decoding.isEmpty()) return;
+        long until = System.nanoTime() + DECODE_NANOS;
+        while (!decoding.isEmpty() && allowWork.getAsBoolean() && System.nanoTime() - until < 0) {
+            var item = decoding.getFirst();
+            var key = item.key();
+            var result = item.result();
+            if (result.isDone() || !item.active()
+                .getAsBoolean() || item.world().theChunkProviderServer.currentChunkLoader != key.loader()) {
+                decoding.removeFirst();
+                result.complete(null);
+                item.input()
+                    .cancel(false);
+                continue;
+            }
+            if (!item.input()
+                .isDone()) break;
+            decoding.removeFirst();
             try {
-                var data = task.get();
-                return snapshots.getIfPresent(key) == task ? data : null;
-            } catch (ExecutionException failed) {
-                snapshots.asMap()
-                    .remove(key, task);
-                throw failed;
+                AnvilInput ready;
+                try {
+                    ready = item.input()
+                        .get();
+                } catch (ExecutionException failed) {
+                    ready = null;
+                }
+                var chunk = AnvilInput.load(item.world(), key.pos(), key.loader(), ready);
+                if (chunk == null || !chunk.isTerrainPopulated || chunk.isChunkLoaded) {
+                    result.complete(null);
+                    continue;
+                }
+                var surface = Snapshots.map(chunk, reusable.poll());
+                workers.execute(() -> {
+                    try {
+                        result.complete(encode(surface));
+                    } catch (RuntimeException | LinkageError error) {
+                        report(key.pos(), error);
+                        result.complete(null);
+                    } finally {
+                        reusable.offer(surface);
+                    }
+                });
+            } catch (InterruptedException interrupted) {
+                result.complete(null);
+                throw interrupted;
+            } catch (IOException | RuntimeException | LinkageError error) {
+                result.complete(null);
+                report(key.pos(), error);
             }
         }
-        var cache = shared;
-        if (cache == null) return load(world, loader, pos);
-        var task = new FutureTask<>(() -> load(world, loader, pos));
-        var existing = cache.asMap()
-            .putIfAbsent(key, task);
-        if (existing != null) return existing.get();
-        // Run the task inline on the winning worker thread rather than nesting tasks or retaining a Chunk past
-        // compression.
-        byte[] data = null;
-        try {
-            task.run();
-            data = task.get();
-            return data;
-        } finally {
-            if (data == null) cache.asMap()
-                .remove(key, task);
-        }
     }
 
-    private static byte[] load(WorldServer world, AnvilChunkLoader loader, ChunkPos pos) throws IOException {
-        var chunk = AnvilReadAhead.load(world, pos, loader);
-        if (chunk == null) throw new IOException("Missing saved chunk at " + pos);
-        if (!chunk.isTerrainPopulated || chunk.isChunkLoaded) return null;
-        var scratch = Thread.currentThread() instanceof ReaderThread reader ? reader.scratch : null;
-        return encode(Snapshots.map(chunk, scratch));
+    private void checkOwner() {
+        if (Thread.currentThread() != owner) throw new IllegalStateException("Map decoding requires the server thread");
     }
 
     private void report(ChunkPos pos, Throwable error) {
@@ -270,12 +359,27 @@ public class MapReader implements AutoCloseable {
     }
 
     public void barrier() {
+        barrier(null);
+    }
+
+    public void barrier(WorldServer world) {
         var lock = lifecycle.writeLock();
         lock.lock();
-        shared = null;
-        recent = null;
-        reusable.clear();
-        lock.unlock();
+        try {
+            decoding.removeIf(item -> {
+                if (world != null && item.world() != world) return false;
+                item.result()
+                    .complete(null);
+                item.input()
+                    .cancel(false);
+                return true;
+            });
+            shared = null;
+            recent = null;
+            reusable.clear();
+        } finally {
+            lock.unlock();
+        }
     }
 
     @Override
