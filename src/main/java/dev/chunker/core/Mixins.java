@@ -19,6 +19,8 @@ public enum Mixins implements IMixins {
         .setPhase(Phase.EARLY)),
     ORE_VEINS(new MixinBuilder().addCommonMixins("OreVeinMixin", "BuriedBlockMixin", "FeatureReadMixin")
         .setPhase(Phase.EARLY)),
+    PLANT_OFFSETS(new MixinBuilder().addCommonMixins("PlantOffsetsMixin", "EmptyFlowersMixin", "GrassPatchMixin")
+        .setPhase(Phase.EARLY)),
     SECTION_LIGHT(new MixinBuilder()
         .addCommonMixins("SectionLightMixin", "LightSourceMixin", "LightSpreadMixin", "LightColumnMixin")
         .addRequiredMod(Mods.ARCHAIC_FIX)
@@ -28,9 +30,20 @@ public enum Mixins implements IMixins {
         .addRequiredMod(Mods.HODGEPODGE)
         .setApplyIf(() -> "2.7.227".equals(version(Mods.HODGEPODGE)))
         .setPhase(Phase.LATE)),
-    BIOME_WEIGHTS(new MixinBuilder().addCommonMixins("BiomeWeightsMixin")
+    BIOME_WEIGHTS(new MixinBuilder()
+        .addCommonMixins(
+            "BiomeWeightsMixin",
+            "PlantRandomMixin",
+            "PlantScatterMixin",
+            "TallGrassMixin",
+            "EmptyFloraMixin",
+            "GroupedFloraMixin",
+            "PlantSupportMixin",
+            "PlantLightMixin",
+            "WaterReedsMixin",
+            "SplotchesMixin",
+            "DecoratorReadsMixin")
         .addRequiredMod(Mods.BIOMES_O_PLENTY)
-        .setApplyIf(Mixins::supportsBiomeWeights)
         .setPhase(Phase.LATE)),
     COMPASS(new MixinBuilder().addCommonMixins("CompassScanMixin")
         .addRequiredMod(Mods.APPLIED_ENERGISTICS)
@@ -41,6 +54,11 @@ public enum Mixins implements IMixins {
             .addRequiredMod(Mods.RWG2)
             .setApplyIf(Mixins::supportsRwgTerrain)
             .setPhase(Phase.LATE)),
+    RWG_CORAL(new MixinBuilder().addCommonMixins("RwgOceanMixin")
+        .addRequiredMod(Mods.RWG2)
+        .addRequiredMod(Mods.BIOMES_O_PLENTY)
+        .setApplyIf(() -> "2.0.9".equals(version(Mods.RWG2)) && "2.1.0".equals(version(Mods.BIOMES_O_PLENTY)))
+        .setPhase(Phase.LATE)),
     VILLAGE_STRUCTURES(new MixinBuilder().addCommonMixins("StructureBufferMixin", "VillageBiomeMixin")
         .addRequiredMod(Mods.VILLAGE_NAMES)
         .setApplyIf(() -> "4.5.22-GTNH".equals(version(Mods.VILLAGE_NAMES)))
@@ -107,19 +125,6 @@ public enum Mixins implements IMixins {
             case "2.0.9", "2.0.10" -> true;
             default -> false;
         };
-    }
-
-    private static boolean supportsBiomeWeights() {
-        var mod = Loader.instance()
-            .getIndexedModList()
-            .get(Mods.BIOMES_O_PLENTY.getID());
-        // Check the exact JAR name because FML reports version 2.1.0 for multiple Biomes O' Plenty builds with
-        // different decorators.
-        return mod != null && "2.1.0".equals(mod.getVersion())
-            && mod.getSource() != null
-            && mod.getSource()
-                .getName()
-                .equals("BiomesOPlenty-1.7.10-2.1.0.2308-universal.jar");
     }
 
     @Override
